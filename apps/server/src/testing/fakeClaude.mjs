@@ -1,0 +1,162 @@
+// Stands in for the `claude` CLI in tests: `node fakeClaude.mjs <scenario> ...claudeArguments`, prompt on stdin.
+const [scenario, ...claudeArguments] = process.argv.slice(2);
+
+const stdinChunks = [];
+for await (const stdinChunk of process.stdin) stdinChunks.push(stdinChunk);
+const prompt = Buffer.concat(stdinChunks).toString("utf8");
+
+function printEnvelope(envelopeFields) {
+  process.stdout.write(
+    JSON.stringify({ type: "result", subtype: "success", is_error: false, total_cost_usd: 0.01, ...envelopeFields }),
+  );
+}
+
+// Triage answers: score 3 for paths containing "auth" (to test rule floors), 6 for the rest.
+function readPromptFilePaths() {
+  return [...prompt.matchAll(/^--- FILE: (.+?) \(/gm)].map((fileHeaderMatch) => fileHeaderMatch[1]);
+}
+
+function printTriageAnswer(filePaths) {
+  const files = filePaths.map((filePath) => ({
+    path: filePath,
+    score: filePath.includes("auth") ? 3 : 6,
+    category: "business-logic",
+    reason: `Fake reason for ${filePath}`,
+    summary: "Fake summary",
+    watchFor: [],
+    confidence: "high",
+  }));
+  printEnvelope({ result: "", structured_output: { files }, total_cost_usd: 0.02 });
+}
+
+// Learn answers. A batch gets one item per file in <files>, quoting the file's first added line, plus one
+// "Zod schemas" item in every batch so the merge has a repeat to remove.
+function readPromptSection(sectionName) {
+  const sectionMatch = prompt.match(new RegExp(`<${sectionName}>\\n([\\s\\S]*?)</${sectionName}>`));
+  return sectionMatch ? sectionMatch[1] : "";
+}
+
+function readSectionFiles(sectionText) {
+  return [...sectionText.matchAll(/^--- FILE: (.+?) \(.*\n((?:(?!--- FILE: ).*\n)*)/gm)].map((fileMatch) => ({
+    path: fileMatch[1],
+    firstAddedLine:
+      fileMatch[2]
+        .split("\n")
+        .find((diffLine) => diffLine.startsWith("+") && !diffLine.startsWith("+++"))
+        ?.slice(1) ?? "",
+  }));
+}
+
+function createLearnItem(title, kind, file, isNewDependency = false) {
+  return {
+    title,
+    kind,
+    isNewDependency,
+    whyItMatters: `Fake reason for ${title}`,
+    explanationMd: `**${title}** explained.`,
+    exampleFromDiff: { path: file.path, snippet: file.firstAddedLine },
+    pitfalls: [],
+    learnMoreQuery: `${title} guide`,
+  };
+}
+
+function printLearnBatchAnswer({ isSnippetInvented = false } = {}) {
+  const files = readSectionFiles(readPromptSection("files"));
+  const manifestFiles = readSectionFiles(readPromptSection("dependency-manifests"));
+  const items = files.map((file) =>
+    createLearnItem(`Topic in ${file.path}`, "pattern", isSnippetInvented ? { ...file, firstAddedLine: "invented();" } : file),
+  );
+  const zodFile = [...manifestFiles, ...files][0];
+  if (zodFile) items.push(createLearnItem("Zod schemas", "library", zodFile, prompt.includes('"zod"')));
+  printEnvelope({ result: "", structured_output: { items }, total_cost_usd: 0.03 });
+}
+
+function printLearnMergeAnswer() {
+  const knownTitles = readPromptSection("known-topics")
+    .split("\n")
+    .map((knownLine) => knownLine.replace(/^- /, "").replace(/ \(.*\)$/, "").toLowerCase());
+  const seenTitles = new Set();
+  const items = JSON.parse(readPromptSection("items")).filter((item) => {
+    const title = item.title.toLowerCase();
+    if (seenTitles.has(title) || knownTitles.includes(title)) return false;
+    seenTitles.add(title);
+    return true;
+  });
+  printEnvelope({ result: "", structured_output: { items }, total_cost_usd: 0.01 });
+}
+
+// Decisions answer: every log line as a "log" decision, one "transcript" decision per transcript message containing
+// "decided" (quoting it), one "inferred" decision per diff file when inferring is allowed, plus one made-up "log"
+// decision the server must drop, and an edge from the first decision to the second.
+function printDecisionsAnswer() {
+  const createDecision = (id, source, evidence, files = []) => ({
+    id,
+    title: `Decision ${id}`,
+    question: `Question for ${id}?`,
+    chosen: `Choice ${id}`,
+    alternatives: [{ option: "Other option", whyRejected: "Fake reason" }],
+    reason: `Fake reason for ${id}`,
+    files,
+    area: source === "inferred" ? "Code" : "Data model",
+    risk: "low",
+    source,
+    evidence,
+  });
+  const logDecisions = readPromptSection("decision-log")
+    .split("\n")
+    .filter((logLine) => logLine.startsWith("{"))
+    .map((logLine) => JSON.parse(logLine))
+    .map((logEntry) => createDecision(logEntry.id, "log", logEntry.reason));
+  const transcriptDecisions = [...readPromptSection("session-transcript").matchAll(/^\[[^\]]+\] \w+: (.*decided.*)$/gm)].map(
+    (messageMatch, messageIndex) => createDecision(`transcript-${messageIndex + 1}`, "transcript", messageMatch[1]),
+  );
+  const isInferring = !prompt.includes("do NOT add decisions from the diff");
+  const inferredDecisions = isInferring
+    ? readSectionFiles(readPromptSection("diff")).map((file, fileIndex) =>
+        createDecision(`inferred-${fileIndex + 1}`, "inferred", file.firstAddedLine, [file.path]),
+      )
+    : [];
+  const decisions = [
+    ...logDecisions,
+    ...transcriptDecisions,
+    ...inferredDecisions,
+    createDecision("invented-log-id", "log", "Nothing backs this"),
+  ];
+  const edges = decisions.length >= 2 ? [{ from: decisions[0].id, to: decisions[1].id, type: "led_to" }] : [];
+  printEnvelope({ result: "", structured_output: { decisions, edges }, total_cost_usd: 0.05 });
+}
+
+const isLearnMergePrompt = prompt.includes("<known-topics>");
+
+const scenarios = {
+  decisions: () => printDecisionsAnswer(),
+  learn: () => (isLearnMergePrompt ? printLearnMergeAnswer() : printLearnBatchAnswer()),
+  "learn-merge-failing": () =>
+    isLearnMergePrompt ? printEnvelope({ result: "No JSON for the merge." }) : printLearnBatchAnswer(),
+  "learn-inventing-snippets": () => printLearnBatchAnswer({ isSnippetInvented: true }),
+  triage: () => printTriageAnswer(readPromptFilePaths()),
+  "triage-skipping-last-file": () => printTriageAnswer(readPromptFilePaths().slice(0, -1)),
+  "triage-failing-on-broken-file": () =>
+    readPromptFilePaths().includes("src/broken.ts")
+      ? printEnvelope({ result: "No JSON for this batch." })
+      : printTriageAnswer(readPromptFilePaths()),
+  "structured-output": () => printEnvelope({ result: "", structured_output: { greeting: "Hello" } }),
+  "fenced-text": () => printEnvelope({ result: 'Sure:\n```json\n{"greeting": "Hello from a fence"}\n```' }),
+  "invalid-then-valid": () =>
+    prompt.includes("Your previous answer was invalid")
+      ? printEnvelope({ result: '{"greeting": "Fixed on retry"}' })
+      : printEnvelope({ result: '{"salutation": "wrong field"}' }),
+  "always-invalid": () => printEnvelope({ result: "I would rather not answer in JSON." }),
+  "not-logged-in": () => printEnvelope({ is_error: true, subtype: "error", result: "Not logged in · Please run /login" }),
+  "not-json": () => process.stdout.write("Welcome to Claude Code!"),
+  "echo-invocation": () =>
+    printEnvelope({ result: "", structured_output: { greeting: JSON.stringify({ prompt, claudeArguments }) } }),
+  hang: () => setTimeout(() => undefined, 60_000),
+};
+
+const runScenario = scenarios[scenario];
+if (!runScenario) {
+  process.stderr.write(`Unknown fake claude scenario: ${scenario}`);
+  process.exit(2);
+}
+runScenario();

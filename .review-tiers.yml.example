@@ -1,0 +1,14 @@
+# Copy to .review-tiers.yml in the root of the repository you review.
+# Patterns are globs relative to that root: "pnpm-lock.yaml" matches only the root file,
+# "**/pnpm-lock.yaml" matches it in every folder. Rules beat AI.
+
+always_high:        # score is never below 8
+  - "src/auth/**"
+  - "**/migrations/**"
+  - "src/audit/**"
+
+always_low:         # scored 1 without calling AI
+  - "**/*.lock"
+  - "pnpm-lock.yaml"
+  - "src/generated/**"
+  - "**/__snapshots__/**"

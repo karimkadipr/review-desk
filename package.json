@@ -1,0 +1,22 @@
+{
+  "name": "reviewdesk-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.8.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter reviewdesk --filter @reviewdesk/web dev",
+    "build": "pnpm --filter reviewdesk build",
+    "pack:reviewdesk": "pnpm --dir apps/server pack --pack-destination ../../dist-pack",
+    "reviewdesk": "pnpm build && node apps/server/dist/index.js",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+/* The app is dark-only: dark scrollbars and form controls, and a dark page behind everything. */
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background-color: var(--color-gray-950);
+  color: var(--color-gray-100);
+}

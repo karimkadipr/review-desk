@@ -1,0 +1,35 @@
+import type { ClaudeExecutable, ClaudeFailureKind } from "./types";
+
+export const DEFAULT_CLAUDE_EXECUTABLE: ClaudeExecutable = { command: "claude", leadingArguments: [] };
+
+export const DEFAULT_CLAUDE_TIMEOUT_MILLISECONDS = 120_000;
+
+export const MAXIMUM_PARALLEL_CLAUDE_CALLS = 3;
+
+// Headless and read-only: no tools, no MCP servers, no user settings or hooks, nothing saved as a session.
+export const CLAUDE_HEADLESS_ARGUMENTS = [
+  "-p",
+  "--output-format",
+  "json",
+  "--tools",
+  "",
+  "--strict-mcp-config",
+  "--setting-sources",
+  "",
+  "--no-session-persistence",
+];
+
+export const CLAUDE_MODEL_OPTION = "--model";
+
+// Aliases ("sonnet"), full names ("claude-sonnet-5-0", "claude-opus-5-5[1m]") and provider ids ("us.anthropic.claude-sonnet-5-0-v1:0").
+// Rejects spaces and shell characters, since on Windows the name passes through the claude.cmd shim.
+export const CLAUDE_MODEL_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]*$/;
+
+export const CLAUDE_MODEL_ENVIRONMENT_VARIABLE = "REVIEWDESK_MODEL";
+
+export const NOT_LOGGED_IN_PATTERN = /not logged in|\/login|log in|invalid api key|authenticat|credential/i;
+
+export const CLAUDE_LOGIN_HINT = "Install Claude Code and run `claude` once in a terminal to log in.";
+
+// Every later call would fail the same way, so these end a whole run instead of one batch.
+export const RUN_ENDING_FAILURE_KINDS: readonly ClaudeFailureKind[] = ["not-installed", "not-logged-in"];
