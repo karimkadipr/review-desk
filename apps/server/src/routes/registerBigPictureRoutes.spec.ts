@@ -45,7 +45,8 @@ describe("big picture and settings routes", { timeout: 30_000 }, () => {
     expect((await server.inject({ method: "GET", url: "/api/big-picture" })).json()).toEqual({ bigPictureRun: null });
 
     const runEvents = parseServerSentEvents((await server.inject({ method: "POST", url: "/api/big-picture" })).body);
-    expect(runEvents.map((runEvent) => runEvent.type)).toEqual(["started", "completed"]);
+    // What Claude reads streams in between, as it reads it.
+    expect(runEvents.map((runEvent) => runEvent.type)).toEqual(["started", "activity", "activity", "activity", "completed"]);
     const completedEvent = runEvents.at(-1);
     if (completedEvent?.type !== "completed") throw new Error("The run did not complete");
     const { bigPictureRun } = completedEvent;

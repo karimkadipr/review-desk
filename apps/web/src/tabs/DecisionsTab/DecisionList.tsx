@@ -59,25 +59,40 @@ export function DecisionList({ decisionGroups, selectedDecisionId, onDecisionSel
         </p>
       </div>
 
-      {decisionGroups.map(({ area, items }) => (
-        <section key={area} className="px-2 pt-3">
-          <h3 className="mb-1 flex items-center px-2.5 text-xs font-medium text-fg-muted">
-            <span className="truncate">{area}</span>
-            <span className="ml-auto pl-2 font-normal">{items.length}</span>
-          </h3>
-          <ul className="space-y-1">
-            {items.map((decision) => (
-              <li key={decision.id}>
-                <DecisionRow
-                  decision={decision}
-                  isSelected={decision.id === selectedDecisionId}
-                  onSelect={() => onDecisionSelect(decision.id)}
-                />
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+      {decisionGroups.map(({ area, items }) => {
+        const highRiskCount = items.filter((decision) => decision.risk === "high").length;
+        return (
+          // Each area is its own block: a header band, then its decisions hung off a guide line, so it reads which
+          // decisions belong to which part of the feature.
+          <section key={area} aria-label={area} className="border-b border-border-muted pb-2">
+            <h3 className="flex items-center gap-2 bg-canvas-subtle px-3 py-2 text-[13px] font-semibold text-gray-100">
+              <span className="truncate" title={area}>
+                {area}
+              </span>
+              <span className="ml-auto flex shrink-0 items-center gap-2 text-xs font-normal">
+                {highRiskCount > 0 && (
+                  <span className="flex items-center gap-1 text-[#ff7b72]" title={`${highRiskCount} high risk`}>
+                    <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: DECISION_RISK_COLORS.high }} />
+                    {highRiskCount}
+                  </span>
+                )}
+                <span className="rounded-full bg-neutral-muted px-1.5 py-px font-medium text-gray-100 tabular-nums">{items.length}</span>
+              </span>
+            </h3>
+            <ul className="mt-1.5 mr-2 ml-4 space-y-1 border-l border-border-default pl-1.5">
+              {items.map((decision) => (
+                <li key={decision.id}>
+                  <DecisionRow
+                    decision={decision}
+                    isSelected={decision.id === selectedDecisionId}
+                    onSelect={() => onDecisionSelect(decision.id)}
+                  />
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
       <div className="h-3" />
     </nav>
   );

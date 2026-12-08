@@ -1,6 +1,14 @@
 import { readSessionBranchName } from "../features/agentContext/keepBranchRecords";
 import type { FastifyInstance } from "fastify";
-import type { RedFlagsResponse, RisksRunEvent, RisksRunResponse, SessionReportResponse } from "@reviewdesk/shared";
+import type {
+  ApiErrorResponse,
+  BranchChangesResponse,
+  FileDiffResponse,
+  RedFlagsResponse,
+  RisksRunEvent,
+  RisksRunResponse,
+  SessionReportResponse,
+} from "@reviewdesk/shared";
 import { readBranchSnapshot } from "../branch/readBranchSnapshot";
 import type { ClaudeExecutable } from "../claude/types";
 import { scanRedFlags } from "../features/redFlags/scanRedFlags";
@@ -35,6 +43,24 @@ export function registerReviewSignalsRoutes(
     ]);
     return { repository, branchSnapshot, reviewTierRules, claudeConfigDirectoryPaths, claudeExecutable };
   }
+
+  // The branch's files and one file's diff, committed work included, for the diff drawer of the branch-wide views.
+  server.get("/api/branch/changes", async (): Promise<BranchChangesResponse> => ({
+    changedFiles: (await readBranch()).branchSnapshot.branchChanges.map(
+      ({ diffText: _diffText, stagingState: _stagingState, ...changedFile }) => changedFile,
+    ),
+  }));
+
+  server.get<{ Querystring: { path?: string } }>(
+    "/api/branch/file-diff",
+    async (request, reply): Promise<FileDiffResponse | ApiErrorResponse> => {
+      const requestedFilePath = request.query.path;
+      if (!requestedFilePath) return reply.code(400).send({ message: "The path query parameter is required." });
+      const branchChange = (await readBranch()).branchSnapshot.branchChanges.find((change) => change.path === requestedFilePath);
+      if (!branchChange) return reply.code(404).send({ message: `${requestedFilePath} isn't changed on this branch.` });
+      return { path: branchChange.path, diffKind: branchChange.diffKind, diffText: branchChange.diffText };
+    },
+  );
 
   server.get("/api/red-flags", async (): Promise<RedFlagsResponse> => scanRedFlags((await readBranch()).branchSnapshot.branchChanges));
 

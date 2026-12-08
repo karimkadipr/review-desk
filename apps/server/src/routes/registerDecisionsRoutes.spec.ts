@@ -93,7 +93,8 @@ describe("POST /api/decisions", { timeout: 30_000 }, () => {
     );
 
     const { eventTypes, decisionsRun } = await runDecisions();
-    expect(eventTypes).toEqual(["started", "completed"]);
+    // What Claude reads streams in between, as it reads it.
+    expect(eventTypes).toEqual(["started", "activity", "activity", "activity", "completed"]);
     expect(
       decisionsRun.decisions.map((decision) => [
         decision.id,

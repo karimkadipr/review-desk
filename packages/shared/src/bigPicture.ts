@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { runActivityEventSchema } from "./runActivity";
 import { branchComparisonSchema } from "./settings";
 
 // Whether a part or step of the feature is new on the branch, changed by it, or existing code it plugs into.
@@ -86,6 +87,7 @@ export const storedBigPictureResponseSchema = z.object({ bigPictureRun: bigPictu
 // Streamed by POST /api/big-picture. It is one long Claude call, so there is no partial result.
 export const bigPictureRunEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("started"), changedFileCount: z.number().int().nonnegative(), commitCount: z.number().int().nonnegative() }),
+  runActivityEventSchema,
   z.object({ type: z.literal("completed"), bigPictureRun: bigPictureRunResponseSchema }),
   z.object({ type: z.literal("failed"), message: z.string() }),
 ]);

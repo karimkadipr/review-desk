@@ -11,14 +11,14 @@ import { ChangeKindIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon 
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { useStoredChoice } from "../ui/useStoredChoice";
 
-const NON_TEXT_DIFF_MESSAGES: Record<Exclude<DiffKind, "text">, string> = {
+export const NON_TEXT_DIFF_MESSAGES: Record<Exclude<DiffKind, "text">, string> = {
   binary: "Binary file not shown.",
   excluded: "Not shown: this path matches the secrets denylist, so its content is never read or sent anywhere.",
   "too-large": "Large diff not shown.",
   unreadable: "This file couldn't be read. It may have been deleted or locked since the last refresh.",
 };
 
-const DIFF_VIEW_MODES: readonly DiffViewMode[] = ["unified", "split"];
+export const DIFF_VIEW_MODES: readonly DiffViewMode[] = ["unified", "split"];
 const DIFFSTAT_BLOCK_COUNT = 5;
 
 type DiffTabProps = {
@@ -126,7 +126,7 @@ function FileBox({ changedFile, diffViewMode, onDiffViewModeChange, isStagingPen
 }
 
 // GitHub's five-block bar next to the line counts: the share of added and deleted lines.
-function Diffstat({ additions, deletions }: { additions: number; deletions: number }) {
+export function Diffstat({ additions, deletions }: { additions: number; deletions: number }) {
   const changedLineCount = additions + deletions;
   const additionBlockCount = changedLineCount === 0 ? 0 : Math.round((additions / changedLineCount) * DIFFSTAT_BLOCK_COUNT);
   const deletionBlockCount = changedLineCount === 0 ? 0 : DIFFSTAT_BLOCK_COUNT - additionBlockCount;
@@ -152,7 +152,7 @@ function Diffstat({ additions, deletions }: { additions: number; deletions: numb
   );
 }
 
-function CopyPathButton({ filePath }: { filePath: string }) {
+export function CopyPathButton({ filePath }: { filePath: string }) {
   const [isCopied, setIsCopied] = useState(false);
 
   function copyPath() {

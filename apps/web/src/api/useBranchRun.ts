@@ -2,6 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { postAndReadServerSentEvents } from "./postAndReadServerSentEvents";
 
+// What a run in progress has done so far, for the progress panel.
+export type RunProgress = {
+  startedAt: number;
+  // One line per file Claude read, search or listing, oldest first.
+  activityMessages: string[];
+};
+
 export type BranchRunStatus = "loading" | "idle" | "running" | "completed" | "failed";
 
 export type BranchRunState<Run> = {
@@ -10,11 +17,14 @@ export type BranchRunState<Run> = {
   run: Run | undefined;
   // What the server said when the current run started, for the status line.
   progressMessage: string | undefined;
+  // Set while a run is going.
+  runProgress: RunProgress | undefined;
   errorMessage: string | undefined;
 };
 
 type RunEvent<Run> =
   | { type: "started" }
+  | { type: "activity"; message: string }
   | { type: "completed"; run: Run }
   | { type: "failed"; message: string };
 
@@ -34,7 +44,16 @@ type UseBranchRunOptions<Run, EventSchema extends z.ZodType> = BranchRunWatch & 
   readEvent: (runEvent: z.infer<EventSchema>) => RunEvent<Run> & { progressMessage?: string };
 };
 
-const LOADING_STATE = { status: "loading", run: undefined, progressMessage: undefined, errorMessage: undefined } as const;
+const LOADING_STATE = {
+  status: "loading",
+  run: undefined,
+  progressMessage: undefined,
+  runProgress: undefined,
+  errorMessage: undefined,
+} as const;
+
+// Enough to show the recent activity and count it; a long run reads far fewer files than this.
+const MAXIMUM_KEPT_ACTIVITY_MESSAGES = 1000;
 
 // For the tabs that explain the whole branch: they show the branch's last stored result straight away, and start a
 // new Claude run only on request. Another branch's result is never kept on screen: a branch switch empties the tab
@@ -68,8 +87,8 @@ export function useBranchRun<Run, EventSchema extends z.ZodType>({
           if (previousState.status === "running") return previousState;
           if (previousState.status === "failed" && !isBranchSwitch) return { ...previousState, run: storedRun ?? previousState.run };
           return storedRun
-            ? { status: "completed", run: storedRun, progressMessage: undefined, errorMessage: undefined }
-            : { status: "idle", run: undefined, progressMessage: undefined, errorMessage: undefined };
+            ? { status: "completed", run: storedRun, progressMessage: undefined, runProgress: undefined, errorMessage: undefined }
+            : { status: "idle", run: undefined, progressMessage: undefined, runProgress: undefined, errorMessage: undefined };
         });
       },
       (loadError: unknown) => {
@@ -90,7 +109,13 @@ export function useBranchRun<Run, EventSchema extends z.ZodType>({
   async function startRun() {
     const runBranchName = branchNameRef.current;
     const isForShownBranch = () => branchNameRef.current === runBranchName;
-    setRunState((previousState) => ({ ...previousState, status: "running", progressMessage: undefined, errorMessage: undefined }));
+    setRunState((previousState) => ({
+      ...previousState,
+      status: "running",
+      progressMessage: undefined,
+      runProgress: { startedAt: Date.now(), activityMessages: [] },
+      errorMessage: undefined,
+    }));
     try {
       await postAndReadServerSentEvents(url, (eventData) => {
         const runEvent = readEvent(eventSchema.parse(JSON.parse(eventData)));
@@ -98,8 +123,16 @@ export function useBranchRun<Run, EventSchema extends z.ZodType>({
         if (!isForShownBranch()) return;
         setRunState((previousState) => {
           if (runEvent.type === "started") return { ...previousState, progressMessage: runEvent.progressMessage };
+          if (runEvent.type === "activity") {
+            if (!previousState.runProgress) return previousState;
+            const activityMessages = [...previousState.runProgress.activityMessages, runEvent.message];
+            return {
+              ...previousState,
+              runProgress: { ...previousState.runProgress, activityMessages: activityMessages.slice(-MAXIMUM_KEPT_ACTIVITY_MESSAGES) },
+            };
+          }
           if (runEvent.type === "completed") {
-            return { status: "completed", run: runEvent.run, progressMessage: undefined, errorMessage: undefined };
+            return { status: "completed", run: runEvent.run, progressMessage: undefined, runProgress: undefined, errorMessage: undefined };
           }
           return { ...previousState, status: "failed", errorMessage: runEvent.message };
         });

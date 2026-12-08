@@ -6,16 +6,21 @@ export const DEFAULT_CLAUDE_TIMEOUT_MILLISECONDS = 120_000;
 
 export const MAXIMUM_PARALLEL_CLAUDE_CALLS = 3;
 
-// Headless: no MCP servers, no user settings or hooks, nothing saved as a session. Tools are added per call.
+// Headless: no MCP servers, no user settings or hooks, nothing saved as a session. Tools and the output format are
+// added per call.
 export const CLAUDE_HEADLESS_ARGUMENTS = [
   "-p",
-  "--output-format",
-  "json",
   "--strict-mcp-config",
   "--setting-sources",
   "",
   "--no-session-persistence",
 ];
+
+// One JSON envelope at the end.
+export const JSON_OUTPUT_ARGUMENTS = ["--output-format", "json"];
+
+// One JSON line per message as Claude works, ending with the same envelope: shows what it reads while it reads.
+export const STREAMED_OUTPUT_ARGUMENTS = ["--output-format", "stream-json", "--verbose"];
 
 export const CLAUDE_MODEL_OPTION = "--model";
 

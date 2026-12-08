@@ -126,6 +126,7 @@ export async function runDecisions(
       timeoutMilliseconds: DECISIONS_CALL_TIMEOUT_MILLISECONDS,
       claudeExecutable,
       codeReadingLimits: { maximumCostUsd: DECISIONS_MAXIMUM_COST_USD },
+      onActivity: (message) => onEvent({ type: "activity", message }),
     });
     decisionsAnswer = claudeRun.response;
     costUsd = claudeRun.costUsd;

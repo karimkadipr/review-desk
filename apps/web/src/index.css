@@ -66,3 +66,17 @@ body {
 * {
   scrollbar-color: var(--color-gray-700) transparent;
 }
+
+/* A Claude run with no earlier run to estimate from: a bar sliding across instead of a share. */
+@keyframes run-progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+.run-progress-indeterminate {
+  animation: run-progress-slide 1.6s ease-in-out infinite;
+}

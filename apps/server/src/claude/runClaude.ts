@@ -8,6 +8,7 @@ import {
   MAXIMUM_PARALLEL_CLAUDE_CALLS,
   NOT_LOGGED_IN_PATTERN,
 } from "./constants";
+import { describeClaudeActivity } from "./describeClaudeActivity";
 import { extractJsonFromText } from "./extractJsonFromText";
 import type { CodeReadingLimits } from "./buildToolArguments";
 import { spawnClaude } from "./spawnClaude";
@@ -21,6 +22,8 @@ type RunClaudeInput<ResponseSchema extends z.ZodType> = {
   claudeExecutable?: ClaudeExecutable;
   // Lets Claude read and search the repository, read-only; without it Claude sees only the prompt.
   codeReadingLimits?: CodeReadingLimits;
+  // Called with a short line each time Claude reads, searches or lists files, as it does it.
+  onActivity?: (activityMessage: string) => void;
 };
 
 type AttemptOutcome<Response> =
@@ -45,6 +48,7 @@ export async function runClaude<ResponseSchema extends z.ZodType>({
   timeoutMilliseconds = DEFAULT_CLAUDE_TIMEOUT_MILLISECONDS,
   claudeExecutable = DEFAULT_CLAUDE_EXECUTABLE,
   codeReadingLimits,
+  onActivity,
 }: RunClaudeInput<ResponseSchema>) {
   const startedAt = Date.now();
   // The CLI's validator rejects zod's default draft 2020-12 "$schema" key.
@@ -64,6 +68,7 @@ export async function runClaude<ResponseSchema extends z.ZodType>({
         timeoutMilliseconds,
         claudeExecutable,
         codeReadingLimits,
+        onActivity,
       }),
     );
   }
@@ -92,8 +97,10 @@ async function runClaudeAttempt<ResponseSchema extends z.ZodType>({
   timeoutMilliseconds,
   claudeExecutable,
   codeReadingLimits,
+  onActivity,
 }: {
   codeReadingLimits: CodeReadingLimits | undefined;
+  onActivity: ((activityMessage: string) => void) | undefined;
   attemptPrompt: string;
   responseSchema: ResponseSchema;
   jsonSchemaText: string;
@@ -108,6 +115,9 @@ async function runClaudeAttempt<ResponseSchema extends z.ZodType>({
     workingDirectory,
     timeoutMilliseconds,
     claudeExecutable,
+    onOutputLine: onActivity
+      ? (outputLine) => describeClaudeActivity(outputLine, workingDirectory).forEach((activityMessage) => onActivity(activityMessage))
+      : undefined,
   });
   const resultEnvelope = parseResultEnvelope(stdoutText);
   const costUsd = resultEnvelope.total_cost_usd ?? 0;
@@ -137,10 +147,11 @@ async function runClaudeAttempt<ResponseSchema extends z.ZodType>({
   return { isValid: true, response: parsedAnswer.data, costUsd };
 }
 
+// The JSON output is the envelope alone; the streamed output ends with it, after one line per message.
 function parseResultEnvelope(stdoutText: string) {
   let envelopeJson: unknown;
   try {
-    envelopeJson = JSON.parse(stdoutText);
+    envelopeJson = JSON.parse(findResultLine(stdoutText));
   } catch {
     throw new ClaudeRunnerError(
       "call-failed",
@@ -155,6 +166,24 @@ function parseResultEnvelope(stdoutText: string) {
     );
   }
   return parsedEnvelope.data;
+}
+
+function findResultLine(stdoutText: string) {
+  const outputLines = stdoutText.split("\n").filter((outputLine) => outputLine.trim() !== "");
+  if (outputLines.length <= 1) return stdoutText;
+  for (const outputLine of outputLines.reverse()) {
+    if (readLineType(outputLine) === "result") return outputLine;
+  }
+  return stdoutText;
+}
+
+function readLineType(outputLine: string) {
+  try {
+    const lineJson: unknown = JSON.parse(outputLine);
+    return typeof lineJson === "object" && lineJson !== null && "type" in lineJson ? lineJson.type : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function buildRetryPrompt(originalPrompt: string, validationProblem: string) {

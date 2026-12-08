@@ -10,6 +10,7 @@ export * from "./redFlags";
 export * from "./repository";
 export * from "./reviewState";
 export * from "./risks";
+export * from "./runActivity";
 export * from "./sessionReport";
 export * from "./settings";
 export * from "./sortTriagedFiles";

@@ -56,6 +56,25 @@ describe("runClaude", { timeout: 20_000 }, () => {
     expect(JSON.parse(jsonSchemaText)).not.toHaveProperty("$schema");
   });
 
+  it("with an activity listener, streams the output and reports each read, search and listing as it happens", async () => {
+    const workingDirectory = tmpdir();
+    const activityMessages: string[] = [];
+    const runResult = await runClaude({
+      prompt: "Say hello as JSON.",
+      responseSchema: greetingSchema,
+      workingDirectory,
+      claudeExecutable: createFakeClaudeExecutable("structured-output"),
+      onActivity: (activityMessage) => activityMessages.push(activityMessage),
+    });
+
+    expect(runResult.response).toEqual({ greeting: "Hello" });
+    expect(activityMessages).toEqual([
+      "Reading src/index.ts",
+      'Searching for "export const" in src',
+      "Listing files matching **/*.test.ts",
+    ]);
+  });
+
   it("passes --model only when a model is chosen", async () => {
     const argumentsWithModel = await readFakeClaudeArguments("sonnet");
     expect(argumentsWithModel[argumentsWithModel.indexOf("--model") + 1]).toBe("sonnet");

@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { RedFlagsResponse, RisksRunResponse, WorkingTreeChangesResponse } from "@reviewdesk/shared";
 import { SETTINGS_QUERY_KEY } from "./api/constants";
 import { useAgentContextQuery } from "./api/useAgentContextQuery";
+import { useBranchChangesQuery } from "./api/useBranchChangesQuery";
 import { useBigPictureRun } from "./api/useBigPictureRun";
 import { useDecisionsRun } from "./api/useDecisionsRun";
 import { useLearnPreferenceUpdates } from "./api/useLearnPreferenceUpdates";
@@ -14,6 +15,7 @@ import { useStagingMutation } from "./api/useStagingMutation";
 import { useTriageRun } from "./api/useTriageRun";
 import { useWorkingTreeChangesQuery } from "./api/useWorkingTreeChangesQuery";
 import { ChangedFilesSidebar } from "./layout/ChangedFilesSidebar";
+import { FileDiffDrawer } from "./layout/FileDiffDrawer";
 import { MainTabs } from "./layout/MainTabs";
 import { DEFAULT_MAIN_TAB_ID, MAIN_TAB_IDS_WITHOUT_SIDEBAR } from "./layout/MainTabs/constants";
 import type { MainTabId } from "./layout/MainTabs/types";
@@ -48,6 +50,7 @@ export function App() {
   const { runState: risksRunState, startRun: startRisksRun } = useRisksRun(branchRunWatch);
   const redFlagsQuery = useRedFlagsQuery(branchRunWatch.changesFingerprint);
   const sessionReportQuery = useSessionReportQuery(branchRunWatch.changesFingerprint);
+  const branchChangesQuery = useBranchChangesQuery(branchRunWatch.changesFingerprint);
   // The comparison in the tab bar follows branch switches and new commits, not only window focus.
   const queryClient = useQueryClient();
   useEffect(() => {
@@ -59,10 +62,17 @@ export function App() {
   const stagingMutation = useStagingMutation();
   const [selectedFilePath, setSelectedFilePath] = useState<string>();
   const [selectedMainTabId, setSelectedMainTabId] = useState<MainTabId>(DEFAULT_MAIN_TAB_ID);
+  const [drawerFilePath, setDrawerFilePath] = useState<string>();
 
   const changedFiles = workingTreeChangesQuery.data?.changedFiles ?? [];
   // Only files with uncommitted changes have a diff in Files changed; others are shown as plain paths.
   const openableFilePaths = new Set(changedFiles.map((changedFile) => changedFile.path));
+  // The branch-wide views open any file the branch changed, committed or not, in the diff drawer.
+  const branchChangedFileByPath = new Map(
+    (branchChangesQuery.data?.changedFiles ?? []).map((branchChangedFile) => [branchChangedFile.path, branchChangedFile]),
+  );
+  const branchFilePaths = new Set([...branchChangedFileByPath.keys(), ...openableFilePaths]);
+  const drawerChangedFile = drawerFilePath === undefined ? undefined : branchChangedFileByPath.get(drawerFilePath);
   const selectedChangedFile = changedFiles.find(
     (changedFile) => changedFile.path === selectedFilePath,
   );
@@ -89,11 +99,18 @@ export function App() {
     setSelectedMainTabId("diff");
   }
 
+  function openBranchFileDiff(filePath: string) {
+    if (branchChangedFileByPath.has(filePath)) setDrawerFilePath(filePath);
+    else openFileDiff(filePath);
+  }
+
   function openFlow(flowId: string) {
     setSelectedFlowId(flowId);
     setSelectedMainTabId("flows");
   }
 
+
+  const closeDrawer = useCallback(() => setDrawerFilePath(undefined), []);
 
   function changeFilesStaged(paths: readonly string[], isStaged: boolean) {
     if (paths.length === 0) return;
@@ -197,9 +214,9 @@ export function App() {
           <OverviewTab
             bigPictureRunState={bigPictureRunState}
             decisionCount={decisionsRunState.run?.decisions.length}
-            openableFilePaths={openableFilePaths}
+            openableFilePaths={branchFilePaths}
             onRunBigPicture={() => void startBigPictureRun()}
-            onFileOpen={openFileDiff}
+            onFileOpen={openBranchFileDiff}
             onFlowOpen={openFlow}
             onDecisionsOpen={() => setSelectedMainTabId("decisions")}
             riskCount={countRedFlags(redFlagsQuery.data, risksRunState.run)}
@@ -209,9 +226,9 @@ export function App() {
         {selectedMainTabId === "decisions" && (
           <DecisionsTab
             decisionsRunState={decisionsRunState}
-            openableFilePaths={openableFilePaths}
+            openableFilePaths={branchFilePaths}
             onRunDecisions={() => void startDecisionsRun()}
-            onFileOpen={openFileDiff}
+            onFileOpen={openBranchFileDiff}
           />
         )}
         {selectedMainTabId === "flows" && (
@@ -219,9 +236,9 @@ export function App() {
             bigPictureRunState={bigPictureRunState}
             selectedFlowId={selectedFlowId}
             onFlowSelect={setSelectedFlowId}
-            openableFilePaths={openableFilePaths}
+            openableFilePaths={branchFilePaths}
             onRunBigPicture={() => void startBigPictureRun()}
-            onFileOpen={openFileDiff}
+            onFileOpen={openBranchFileDiff}
           />
         )}
         {selectedMainTabId === "redFlags" && (
@@ -230,17 +247,17 @@ export function App() {
             isRedFlagsLoading={redFlagsQuery.isPending}
             redFlagsError={redFlagsQuery.error?.message}
             risksRunState={risksRunState}
-            openableFilePaths={openableFilePaths}
+            openableFilePaths={branchFilePaths}
             onRunRisks={() => void startRisksRun()}
-            onFileOpen={openFileDiff}
+            onFileOpen={openBranchFileDiff}
           />
         )}
         {selectedMainTabId === "impact" && (
           <ImpactTab
             risksRunState={risksRunState}
-            openableFilePaths={openableFilePaths}
+            openableFilePaths={branchFilePaths}
             onRunRisks={() => void startRisksRun()}
-            onFileOpen={openFileDiff}
+            onFileOpen={openBranchFileDiff}
           />
         )}
         {selectedMainTabId === "session" && (
@@ -248,12 +265,23 @@ export function App() {
             sessionReport={sessionReportQuery.data}
             isLoading={sessionReportQuery.isPending}
             errorMessage={sessionReportQuery.error?.message}
-            openableFilePaths={openableFilePaths}
-            onFileOpen={openFileDiff}
+            openableFilePaths={branchFilePaths}
+            onFileOpen={openBranchFileDiff}
           />
         )}
         {selectedMainTabId === "settings" && <SettingsTab />}
       </MainTabs>
+      {drawerChangedFile && (
+        <FileDiffDrawer
+          branchChangedFile={drawerChangedFile}
+          canOpenInFiles={openableFilePaths.has(drawerChangedFile.path)}
+          onOpenInFiles={() => {
+            setDrawerFilePath(undefined);
+            openFileDiff(drawerChangedFile.path);
+          }}
+          onClose={closeDrawer}
+        />
+      )}
     </div>
   );
 }

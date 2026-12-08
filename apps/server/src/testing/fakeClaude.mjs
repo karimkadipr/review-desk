@@ -5,7 +5,25 @@ const stdinChunks = [];
 for await (const stdinChunk of process.stdin) stdinChunks.push(stdinChunk);
 const prompt = Buffer.concat(stdinChunks).toString("utf8");
 
+// Asked for streamed output, the answer comes after a few messages, as the real CLI's would: one reading a file,
+// one searching, one listing files.
+function printStreamedMessages() {
+  if (!claudeArguments.includes("stream-json")) return;
+  const toolUses = [
+    { name: "Read", input: { file_path: `${process.cwd()}/src/index.ts` } },
+    { name: "Grep", input: { pattern: "export const", path: "src" } },
+    { name: "Glob", input: { pattern: "**/*.test.ts" } },
+  ];
+  process.stdout.write(`${JSON.stringify({ type: "system", subtype: "init" })}\n`);
+  toolUses.forEach((toolUse) =>
+    process.stdout.write(
+      `${JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "tool", ...toolUse }] } })}\n`,
+    ),
+  );
+}
+
 function printEnvelope(envelopeFields) {
+  printStreamedMessages();
   process.stdout.write(
     JSON.stringify({ type: "result", subtype: "success", is_error: false, total_cost_usd: 0.01, ...envelopeFields }),
   );

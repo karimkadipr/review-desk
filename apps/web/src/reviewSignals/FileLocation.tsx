@@ -5,7 +5,7 @@ type FileLocationProps = {
   onFileOpen: (filePath: string) => void;
 };
 
-// A path with its line, as a link to the diff when the file has uncommitted changes, plain text otherwise.
+// A path with its line, as a link to the diff when the file has one to open, plain text otherwise.
 export function FileLocation({ filePath, line, openableFilePaths, onFileOpen }: FileLocationProps) {
   const slashIndex = filePath.lastIndexOf("/");
   const locationText = (
@@ -17,7 +17,7 @@ export function FileLocation({ filePath, line, openableFilePaths, onFileOpen }: 
   );
   if (!openableFilePaths.has(filePath)) {
     return (
-      <span className="min-w-0 truncate font-mono text-xs" title={`${filePath} (committed on this branch: no uncommitted diff to open)`}>
+      <span className="min-w-0 truncate font-mono text-xs" title={`${filePath} (not changed on this branch: no diff to open)`}>
         {locationText}
       </span>
     );

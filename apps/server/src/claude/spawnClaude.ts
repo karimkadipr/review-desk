@@ -1,7 +1,14 @@
 import type { ChildProcess } from "node:child_process";
 import { spawn } from "cross-spawn";
 import { ClaudeRunnerError } from "./ClaudeRunnerError";
-import { CLAUDE_HEADLESS_ARGUMENTS, CLAUDE_LOGIN_HINT, CLAUDE_MODEL_OPTION, NOT_LOGGED_IN_PATTERN } from "./constants";
+import {
+  CLAUDE_HEADLESS_ARGUMENTS,
+  CLAUDE_LOGIN_HINT,
+  CLAUDE_MODEL_OPTION,
+  JSON_OUTPUT_ARGUMENTS,
+  NOT_LOGGED_IN_PATTERN,
+  STREAMED_OUTPUT_ARGUMENTS,
+} from "./constants";
 import { buildToolArguments, type CodeReadingLimits } from "./buildToolArguments";
 import type { ClaudeExecutable } from "./types";
 
@@ -13,6 +20,8 @@ type SpawnClaudeInput = {
   workingDirectory: string;
   timeoutMilliseconds: number;
   claudeExecutable: ClaudeExecutable;
+  // Given, the output is streamed and each complete line is passed on as it arrives.
+  onOutputLine?: (outputLine: string) => void;
 };
 
 // Resolves with the CLI's stdout. The prompt goes through stdin: Windows caps command lines near 32k characters.
@@ -23,6 +32,7 @@ export function spawnClaude({
   workingDirectory,
   timeoutMilliseconds,
   claudeExecutable,
+  onOutputLine,
 }: SpawnClaudeInput): Promise<string> {
   return new Promise((resolve, reject) => {
     const claudeProcess = spawn(
@@ -30,6 +40,7 @@ export function spawnClaude({
       [
         ...claudeExecutable.leadingArguments,
         ...CLAUDE_HEADLESS_ARGUMENTS,
+        ...(onOutputLine ? STREAMED_OUTPUT_ARGUMENTS : JSON_OUTPUT_ARGUMENTS),
         ...buildToolArguments(codeReadingLimits),
         ...buildModelArguments(claudeExecutable.modelName),
         ...extraArguments,
@@ -45,7 +56,14 @@ export function spawnClaude({
       killProcessTree(claudeProcess);
     }, timeoutMilliseconds);
 
-    claudeProcess.stdout?.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
+    let unfinishedLine = "";
+    claudeProcess.stdout?.on("data", (chunk: Buffer) => {
+      stdoutChunks.push(chunk);
+      if (!onOutputLine) return;
+      const outputLines = (unfinishedLine + chunk.toString("utf8")).split("\n");
+      unfinishedLine = outputLines.pop() ?? "";
+      outputLines.forEach((outputLine) => onOutputLine(outputLine));
+    });
     claudeProcess.stderr?.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
     // The process may exit before reading stdin (e.g. not installed); that is reported by "error"/"close".
     claudeProcess.stdin?.on("error", () => undefined);

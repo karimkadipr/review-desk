@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { runActivityEventSchema } from "./runActivity";
 import { branchComparisonSchema } from "./settings";
 
 export const decisionRiskSchema = z.enum(["low", "medium", "high"]);
@@ -137,6 +138,7 @@ export const decisionsRunEventSchema = z.discriminatedUnion("type", [
     type: z.literal("started"),
     sourceSummary: decisionSourceSummarySchema,
   }),
+  runActivityEventSchema,
   z.object({
     type: z.literal("completed"),
     decisionsRun: decisionsRunResponseSchema,

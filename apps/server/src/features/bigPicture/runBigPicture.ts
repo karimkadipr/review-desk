@@ -104,6 +104,7 @@ export async function runBigPicture(
       timeoutMilliseconds: BIG_PICTURE_CALL_TIMEOUT_MILLISECONDS,
       claudeExecutable,
       codeReadingLimits: { maximumCostUsd: BIG_PICTURE_MAXIMUM_COST_USD },
+      onActivity: (message) => onEvent({ type: "activity", message }),
     });
     bigPictureAnswer = claudeRun.response;
     costUsd = claudeRun.costUsd;

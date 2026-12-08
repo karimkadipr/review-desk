@@ -40,6 +40,14 @@ export const fileDiffResponseSchema = z.object({
   diffText: z.string().nullable(),
 });
 
+// Every file the branch changed, committed or not: from where it left its base branch to the working tree. Staging
+// doesn't apply to a committed file, so it isn't given.
+export const branchChangedFileSchema = changedFileSchema.omit({ stagingState: true });
+
+export const branchChangesResponseSchema = z.object({
+  changedFiles: z.array(branchChangedFileSchema),
+});
+
 // Stage or unstage whole files; the server only accepts paths it currently lists as changed.
 export const stagingRequestSchema = z.object({
   paths: z.array(z.string().min(1)).min(1),
@@ -56,4 +64,6 @@ export type DiffKind = z.infer<typeof diffKindSchema>;
 export type ChangedFile = z.infer<typeof changedFileSchema>;
 export type WorkingTreeChangesResponse = z.infer<typeof workingTreeChangesResponseSchema>;
 export type FileDiffResponse = z.infer<typeof fileDiffResponseSchema>;
+export type BranchChangedFile = z.infer<typeof branchChangedFileSchema>;
+export type BranchChangesResponse = z.infer<typeof branchChangesResponseSchema>;
 export type ApiErrorResponse = z.infer<typeof apiErrorResponseSchema>;

@@ -2,6 +2,7 @@ import type { BranchComparison } from "@reviewdesk/shared";
 import { formatTimeAgo } from "../agentContext/formatTimeAgo";
 import type { BranchRunState } from "../api/useBranchRun";
 import { AlertIcon, BranchIcon } from "../ui/icons";
+import { RunProgress } from "./RunProgress";
 
 type RunMeta = {
   isCurrent: boolean;
@@ -20,14 +21,13 @@ type BranchRunHeaderProps<Run extends RunMeta> = {
 // The top of each big-picture view: the run button, and whether the result is up to date. What is compared is shown
 // above, in the tab bar.
 export function BranchRunHeader<Run extends RunMeta>({ runState, firstRunLabel, onRun }: BranchRunHeaderProps<Run>) {
-  const { status, run, progressMessage, errorMessage } = runState;
+  const { status, run, progressMessage, runProgress, errorMessage } = runState;
   const isRunning = status === "running";
 
   return (
     <div className="shrink-0 border-b border-border-muted">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
         <span className="ml-auto flex items-center gap-3 text-xs text-fg-muted">
-          {isRunning && (progressMessage ?? "Reading the branch…")}
           {status === "failed" && <span className="text-danger-fg">{errorMessage}</span>}
           {!isRunning && status !== "failed" && run && (
             <span title={run.isFromCache ? undefined : `${Math.round(run.durationMilliseconds / 1000)} s · $${run.costUsd.toFixed(2)}`}>
@@ -48,6 +48,14 @@ export function BranchRunHeader<Run extends RunMeta>({ runState, firstRunLabel, 
           </button>
         </span>
       </div>
+      {isRunning && runProgress && (
+        <RunProgress
+          runProgress={runProgress}
+          progressMessage={progressMessage}
+          // A cached result took no time, so it says nothing about how long Claude takes.
+          usualDurationMilliseconds={run && !run.isFromCache ? run.durationMilliseconds : undefined}
+        />
+      )}
       {run && !run.isCurrent && !isRunning && (
         <p className="flex items-center gap-2 border-t border-border-muted px-4 py-2 text-sm text-gray-300">
           <AlertIcon size={14} className="shrink-0 text-attention-fg" />

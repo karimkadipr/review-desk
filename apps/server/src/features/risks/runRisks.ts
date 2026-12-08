@@ -91,6 +91,7 @@ export async function runRisks(risksRunInput: RisksRunInput & { onEvent: (risksR
       timeoutMilliseconds: RISKS_CALL_TIMEOUT_MILLISECONDS,
       claudeExecutable,
       codeReadingLimits: { maximumCostUsd: RISKS_MAXIMUM_COST_USD },
+      onActivity: (message) => onEvent({ type: "activity", message }),
     });
     risksAnswer = claudeRun.response;
     costUsd = claudeRun.costUsd;

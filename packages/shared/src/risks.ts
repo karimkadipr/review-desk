@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { runActivityEventSchema } from "./runActivity";
 import { branchComparisonSchema } from "./settings";
 
 // One run checks two things the diff alone doesn't answer: whether what the agent said it did is in the code, and
@@ -63,6 +64,7 @@ export const storedRisksResponseSchema = z.object({ risksRun: risksRunResponseSc
 
 export const risksRunEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("started"), changedFileCount: z.number().int().nonnegative(), sessionMessageCount: z.number().int().nonnegative() }),
+  runActivityEventSchema,
   z.object({ type: z.literal("completed"), risksRun: risksRunResponseSchema }),
   z.object({ type: z.literal("failed"), message: z.string() }),
 ]);
