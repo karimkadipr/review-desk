@@ -15,6 +15,9 @@ export const triageCategorySchema = z.enum([
 
 export const triageConfidenceSchema = z.enum(["low", "medium", "high"]);
 
+// How the diff compares with what the developer asked the coding agent for. Absent when no session history was found.
+export const intentMatchSchema = z.enum(["matches", "beyond-request", "unclear"]);
+
 // Word limits live in the prompt only: failing validation on a 21-word reason would cost a retry.
 export const fileTriageSchema = z.object({
   path: z.string(),
@@ -24,6 +27,8 @@ export const fileTriageSchema = z.object({
   summary: z.string(),
   watchFor: z.array(z.string()).max(3),
   confidence: triageConfidenceSchema,
+  intentMatch: intentMatchSchema.optional(),
+  intentNote: z.string().optional(),
 });
 
 export const triageBatchResponseSchema = z.object({
@@ -79,6 +84,16 @@ export type TriageScoreSource = z.infer<typeof triageScoreSourceSchema>;
 export type TriagedFile = z.infer<typeof triagedFileSchema>;
 export type TriageRunResponse = z.infer<typeof triageRunResponseSchema>;
 export type TriageRunEvent = z.infer<typeof triageRunEventSchema>;
+export type IntentMatch = z.infer<typeof intentMatchSchema>;
 export type TriageConfidence = z.infer<typeof triageConfidenceSchema>;
 export type FileTriage = z.infer<typeof fileTriageSchema>;
 export type TriageBatchResponse = z.infer<typeof triageBatchResponseSchema>;
+
+// The reviewer's own scoring rules, in plain words, added to the triage prompt for this repository.
+export const TRIAGE_RULES_MAX_CHARACTERS = 4000;
+
+export const triageRulesSchema = z.object({
+  rulesText: z.string().max(TRIAGE_RULES_MAX_CHARACTERS),
+});
+
+export type TriageRules = z.infer<typeof triageRulesSchema>;

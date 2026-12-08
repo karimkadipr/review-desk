@@ -2,11 +2,14 @@ import type { ChildProcess } from "node:child_process";
 import { spawn } from "cross-spawn";
 import { ClaudeRunnerError } from "./ClaudeRunnerError";
 import { CLAUDE_HEADLESS_ARGUMENTS, CLAUDE_LOGIN_HINT, CLAUDE_MODEL_OPTION, NOT_LOGGED_IN_PATTERN } from "./constants";
+import { buildToolArguments, type CodeReadingLimits } from "./buildToolArguments";
 import type { ClaudeExecutable } from "./types";
 
 type SpawnClaudeInput = {
   prompt: string;
   extraArguments: string[];
+  // Set only for calls that may read the repository; every other call gets no tools.
+  codeReadingLimits?: CodeReadingLimits;
   workingDirectory: string;
   timeoutMilliseconds: number;
   claudeExecutable: ClaudeExecutable;
@@ -16,6 +19,7 @@ type SpawnClaudeInput = {
 export function spawnClaude({
   prompt,
   extraArguments,
+  codeReadingLimits,
   workingDirectory,
   timeoutMilliseconds,
   claudeExecutable,
@@ -26,6 +30,7 @@ export function spawnClaude({
       [
         ...claudeExecutable.leadingArguments,
         ...CLAUDE_HEADLESS_ARGUMENTS,
+        ...buildToolArguments(codeReadingLimits),
         ...buildModelArguments(claudeExecutable.modelName),
         ...extraArguments,
       ],

@@ -48,7 +48,7 @@ export function LearnTab({
           type="button"
           onClick={onRunLearn}
           disabled={isRunning || changedFiles.length === 0}
-          className="shrink-0 rounded bg-blue-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50"
+          className="shrink-0 flex h-8 items-center rounded-md border border-white/10 bg-primary-button px-3 text-sm font-medium text-white hover:bg-primary-button-hover disabled:opacity-50"
         >
           {isRunning ? "Running…" : hasRun ? "Run again" : "Run Learn"}
         </button>
@@ -70,7 +70,7 @@ export function LearnTab({
           <div className="max-w-4xl space-y-6">
             {groupLearnItemsByKind(visibleLearnItems).map((learnItemGroup) => (
               <section key={learnItemGroup.kind}>
-                <h2 className="mb-2 text-xs font-semibold tracking-wide text-gray-400 uppercase">
+                <h2 className="mb-2 text-xs font-semibold text-gray-400">
                   {LEARN_ITEM_KIND_LABELS[learnItemGroup.kind]}
                 </h2>
                 <ul className="space-y-2">

@@ -1,5 +1,5 @@
 import { fileTriageSchema, sortTriagedFiles, triageBatchResponseSchema } from "@reviewdesk/shared";
-import type { FileTriage, TriagedFile, TriageRunEvent, TriageRunResponse } from "@reviewdesk/shared";
+import type { AgentContextResponse, FileAgentContext, FileTriage, TriagedFile, TriageRunEvent, TriageRunResponse } from "@reviewdesk/shared";
 import { groupFilesIntoBatches } from "../../batching/groupFilesIntoBatches";
 import { truncateDiffText } from "../../batching/truncateDiffText";
 import { readCachedResult } from "../../cache/readCachedResult";
@@ -22,6 +22,10 @@ type RunTriageInput = {
   repositoryRootPath: string;
   workingTreeChanges: readonly WorkingTreeChange[];
   reviewTierRules: ReviewTierRules;
+  // What the coding agent was asked, per file; sessionCount 0 (or none) keeps the diff-only prompt.
+  agentContext?: AgentContextResponse;
+  // The reviewer's own rules from .reviewdesk/triage-rules.md; empty or absent leaves the prompt as it was.
+  triageRulesText?: string;
   onEvent: (triageRunEvent: TriageRunEvent) => void;
   claudeExecutable?: ClaudeExecutable;
   batchCharacterBudget?: number;
@@ -31,6 +35,7 @@ type ClaudeCandidate = {
   workingTreeChange: WorkingTreeChange & { diffText: string };
   reviewTier: ReviewTier | null;
   cacheKey: string;
+  fileAgentContext: FileAgentContext | undefined;
 };
 
 type BatchOutcome = {
@@ -43,12 +48,19 @@ export async function runTriage({
   repositoryRootPath,
   workingTreeChanges,
   reviewTierRules,
+  agentContext,
+  triageRulesText = "",
   onEvent,
   claudeExecutable,
   batchCharacterBudget,
 }: RunTriageInput): Promise<TriageRunResponse> {
   const startedAt = Date.now();
   const findReviewTier = createReviewTierMatcher(reviewTierRules);
+  const hasAgentContext = agentContext !== undefined && agentContext.sessionCount > 0;
+  const fileAgentContextByPath = new Map(
+    (hasAgentContext ? agentContext.files : []).map((fileAgentContext) => [fileAgentContext.path, fileAgentContext]),
+  );
+  const triageTask = hasAgentContext ? { taskRequests: agentContext.taskRequests } : undefined;
 
   const triagedFilesWithoutClaude: TriagedFile[] = [];
   const claudeCandidates: ClaudeCandidate[] = [];
@@ -58,10 +70,18 @@ export async function runTriage({
     if (triagedFileWithoutClaude !== null) {
       triagedFilesWithoutClaude.push(triagedFileWithoutClaude);
     } else if (workingTreeChange.diffText !== null) {
+      const fileAgentContext = fileAgentContextByPath.get(workingTreeChange.path);
       claudeCandidates.push({
         workingTreeChange: { ...workingTreeChange, diffText: workingTreeChange.diffText },
         reviewTier,
-        cacheKey: buildFileTriageCacheKey(workingTreeChange, claudeExecutable?.modelName),
+        cacheKey: buildFileTriageCacheKey({
+          workingTreeChange,
+          modelName: claudeExecutable?.modelName,
+          fileAgentContext,
+          taskRequests: triageTask?.taskRequests,
+          triageRulesText,
+        }),
+        fileAgentContext,
       });
     }
   });
@@ -106,7 +126,7 @@ export async function runTriage({
   let completedBatchCount = 0;
   const batchOutcomes = await Promise.all(
     batches.map(async (batch): Promise<BatchOutcome> => {
-      const batchOutcome = await triageBatch({ batch, repositoryRootPath, claudeExecutable });
+      const batchOutcome = await triageBatch({ batch, triageTask, triageRulesText, repositoryRootPath, claudeExecutable });
       completedBatchCount += 1;
       onEvent({
         type: "batch-completed",
@@ -142,10 +162,14 @@ type BatchFile = ClaudeCandidate & {
 
 async function triageBatch({
   batch,
+  triageTask,
+  triageRulesText,
   repositoryRootPath,
   claudeExecutable,
 }: {
   batch: BatchFile[];
+  triageTask: Parameters<typeof buildTriagePrompt>[1];
+  triageRulesText: string;
   repositoryRootPath: string;
   claudeExecutable?: ClaudeExecutable;
 }): Promise<BatchOutcome> {
@@ -156,7 +180,10 @@ async function triageBatch({
         diffText: batchFile.diffText,
         isDiffTruncated: batchFile.isDiffTruncated,
         originalDiffCharacterCount: batchFile.originalDiffCharacterCount,
+        agentContext: batchFile.fileAgentContext,
       })),
+      triageTask,
+      triageRulesText,
     ),
     responseSchema: triageBatchResponseSchema,
     workingDirectory: repositoryRootPath,

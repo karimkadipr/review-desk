@@ -1,11 +1,17 @@
 import { stat } from "node:fs/promises";
 import path from "node:path";
-import { simpleGit } from "simple-git";
+import { simpleGit, type SimpleGit } from "simple-git";
 import { EMPTY_TREE_HASH } from "./constants";
 import { NotAGitRepositoryError } from "./NotAGitRepositoryError";
 import type { OpenedRepository } from "./types";
 
-const DETACHED_HEAD_BRANCH_NAME = "(detached HEAD)";
+export const DETACHED_HEAD_BRANCH_NAME = "(detached HEAD)";
+
+// Asked each time it matters: the branch can be switched outside Reviewdesk while the repository stays open.
+export async function readCurrentBranchName(git: SimpleGit) {
+  const currentBranchOutput = await git.raw(["branch", "--show-current"]).catch(() => "");
+  return currentBranchOutput.trim() || DETACHED_HEAD_BRANCH_NAME;
+}
 
 export async function openRepository(requestedPath: string): Promise<OpenedRepository> {
   // simple-git throws its own error on a missing folder, before the repository check can explain it.
@@ -24,19 +30,19 @@ export async function openRepository(requestedPath: string): Promise<OpenedRepos
   const repositoryRootPath = path.resolve(topLevelOutput.trim());
   const git = simpleGit({ baseDir: repositoryRootPath, config: ["core.quotePath=false"] });
 
-  const [hasCommits, currentBranchOutput] = await Promise.all([
+  const [hasCommits, branchName] = await Promise.all([
     git.raw(["rev-parse", "--verify", "HEAD"]).then(
       () => true,
       () => false,
     ),
-    git.raw(["branch", "--show-current"]),
+    readCurrentBranchName(git),
   ]);
 
   return {
     git,
     repositoryRootPath,
     repositoryName: path.basename(repositoryRootPath),
-    branchName: currentBranchOutput.trim() || DETACHED_HEAD_BRANCH_NAME,
+    branchName,
     hasCommits,
     baseRevision: hasCommits ? "HEAD" : EMPTY_TREE_HASH,
   };

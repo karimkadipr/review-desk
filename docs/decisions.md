@@ -169,3 +169,32 @@ The UI is dark only (the user asked for dark mode, not a toggle).
 The sidebar has VS Code's two groups, "Staged Changes" and "Changes", with + / − on hover per file and per group. A partly staged file is listed in both groups. Staging is whole files only (no hunks). Stage is `git add -A -- :(literal)<path>`; unstage is `git reset -q HEAD -- <path>`, or `git rm --cached` before the first commit. A rename stages or unstages its old path too. The server accepts only paths it currently lists as changed, and answers with a fresh read of the working tree. The diff shown is still the whole change against HEAD (staged and unstaged together), which is what triage scored, so staging doesn't change a file's diff hash or its Reviewed tick.
 
 The Diff tab no longer shows Git's header lines (`diff --git`, `index`, `---`, `+++`); in their place it shows the triage result for the file: score, tier, category, reason, what changed, what to watch for and confidence.
+
+## 2026-12-07 — Why a file changed, from the coding agent's session history
+
+Reviewdesk reads Claude Code's own session files to show, for each changed file, the request that led to its edits. Triage then checks each diff against those requests. It needs no setup:
+- **Where it looks:** every Claude Code config folder on the machine (`CLAUDE_CONFIG_DIR`, `~/.claude`, `~/.claude-*`), so a second account is covered.
+- **Which sessions:** those for the repository folder or any of its subfolders.
+- **Helper agents:** their edits come from `<session>/subagents/*.jsonl`, traced back to the developer's message through the `toolUseId` in each `.meta.json`.
+
+An edit counts only when it was made with `Edit`, `Write`, `MultiEdit` or `NotebookEdit`. Changes made through shell commands leave no file path, so those files show "No recorded Claude edit".
+
+**Time window:** only edits since the last commit count. The task as a whole also includes each session's last 3 requests from before the commit, because a session that goes on past a commit often states the task before it.
+
+**What gets filtered out:**
+- slash-command plumbing, compaction summaries, meta messages and IDE tags;
+- the agent's commentary about its own process ("Let me check…", "That edit didn't apply…").
+
+**Reading cost:** parsed files stay in memory until their size or modification time changes. The first read is about 150 ms on a 10 MB session; after that it takes about 3 ms.
+
+**Diff tab:** a "Why this changed" block shows the latest request (earlier ones on demand), the helper agent's task, and what Claude said while editing. It needs no Claude call, so it shows before triage. With no session history it isn't shown at all.
+
+**Triage prompt (version 2):**
+- adds `<task>` and a per-file `<author-intent>`;
+- asks for `intentMatch` (`matches`, `beyond-request` or `unclear`) and a short `intentNote`;
+- scores "beyond-request" at least 6;
+- marks those files with an amber dot in the sidebar.
+
+Without session history the prompt is the diff-only one. Session text has the prompt's section tags swapped for look-alikes, so quoted text can't close a section. Errors reading sessions are logged and triage carries on without them.
+
+**Cache key:** each file's key includes its own requests and notes, plus the task as it stood at the file's last edit. A new message therefore re-scores only files without recorded edits.

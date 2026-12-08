@@ -1,44 +1,117 @@
-import type { ReactNode } from "react";
-import { VISIBLE_MAIN_TABS } from "./constants";
-import type { MainTabId } from "./types";
+import { useState, type ReactNode } from "react";
+import { useSettings } from "../../api/useSettings";
+import { GearIcon } from "../../ui/icons";
+import { ComparisonSummary } from "./ComparisonSummary";
+import { findMainTabGroup, MAIN_TAB_BY_ID, MAIN_TAB_GROUPS } from "./constants";
+import type { MainTabGroupId, MainTabId } from "./types";
 
 type MainTabsProps = {
-  selectedMainTabId: MainTabId | undefined;
+  selectedMainTabId: MainTabId;
   onMainTabSelect: (mainTabId: MainTabId) => void;
+  // A small counter after a view's name, as GitHub shows next to "Files changed"; a tab shows its views' total.
+  tabCounts: Partial<Record<MainTabId, number>>;
+  sidebar: ReactNode;
   children: ReactNode;
 };
 
-export function MainTabs({ selectedMainTabId, onMainTabSelect, children }: MainTabsProps) {
-  if (VISIBLE_MAIN_TABS.length === 0) {
-    return <p className="p-6 text-gray-400">All tabs are hidden.</p>;
+// GitHub's pull request layout: the tabs run the full width, with the file list and the tab's content below them.
+// Each tab groups the views that answer one question; a second row switches between them, and a tab reopens on the
+// view last used in it.
+export function MainTabs({ selectedMainTabId, onMainTabSelect, tabCounts, sidebar, children }: MainTabsProps) {
+  const selectedGroup = findMainTabGroup(selectedMainTabId);
+  const branchComparison = useSettings().settingsQuery.data?.branchComparison;
+  const [lastViewIdByGroupId, setLastViewIdByGroupId] = useState<Partial<Record<MainTabGroupId, MainTabId>>>({});
+  if (selectedGroup && lastViewIdByGroupId[selectedGroup.id] !== selectedMainTabId) {
+    setLastViewIdByGroupId({ ...lastViewIdByGroupId, [selectedGroup.id]: selectedMainTabId });
   }
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div role="tablist" className="flex shrink-0 gap-1 border-b border-gray-800 px-2">
-        {VISIBLE_MAIN_TABS.map((mainTab) => {
-          const isSelected = mainTab.id === selectedMainTabId;
+    <div className="flex min-h-0 flex-1 flex-col">
+      <nav role="tablist" className="flex shrink-0 items-center gap-2 border-b border-border-muted px-4">
+        {MAIN_TAB_GROUPS.map((mainTabGroup) => {
+          const isSelected = mainTabGroup.id === selectedGroup?.id;
+          const groupCount = sumCounts(mainTabGroup.viewIds.map((viewId) => tabCounts[viewId]));
           return (
             <button
-              key={mainTab.id}
+              key={mainTabGroup.id}
               type="button"
               role="tab"
               aria-selected={isSelected}
-              onClick={() => onMainTabSelect(mainTab.id)}
-              className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${
-                isSelected
-                  ? "border-gray-100 text-gray-100"
-                  : "border-transparent text-gray-400 hover:text-gray-200"
+              title={mainTabGroup.question}
+              onClick={() => onMainTabSelect(lastViewIdByGroupId[mainTabGroup.id] ?? mainTabGroup.viewIds[0] ?? "overview")}
+              className={`-mb-px flex items-center gap-2 border-b-2 py-2.5 ${
+                isSelected ? "border-tab-underline font-semibold text-gray-100" : "border-transparent text-gray-300"
               }`}
             >
-              {mainTab.label}
+              <span className="rounded-md px-2 py-1 hover:bg-gray-800">
+                {mainTabGroup.label}
+                {groupCount !== undefined && <CountBadge count={groupCount} />}
+              </span>
             </button>
           );
         })}
+        <button
+          type="button"
+          aria-label="Settings"
+          title="Settings"
+          aria-pressed={selectedMainTabId === "settings"}
+          onClick={() => onMainTabSelect("settings")}
+          className={`ml-auto rounded-md p-1.5 hover:bg-gray-800 ${selectedMainTabId === "settings" ? "text-gray-100" : "text-fg-muted"}`}
+        >
+          <GearIcon size={16} />
+        </button>
+      </nav>
+      {selectedGroup && (
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border-muted bg-canvas-subtle px-4 py-1.5">
+          <nav aria-label={selectedGroup.question} className="flex min-h-7 items-center gap-1">
+            <span className="mr-2 text-xs text-fg-muted">{selectedGroup.question}</span>
+            {selectedGroup.viewIds.length > 1 &&
+              selectedGroup.viewIds.map((viewId) => {
+                const isSelected = viewId === selectedMainTabId;
+                const viewCount = tabCounts[viewId];
+                return (
+                  <button
+                    key={viewId}
+                    type="button"
+                    aria-current={isSelected ? "page" : undefined}
+                    onClick={() => onMainTabSelect(viewId)}
+                    className={`rounded-md px-2.5 py-1 text-sm ${
+                      isSelected ? "bg-gray-800 font-medium text-gray-50" : "text-gray-300 hover:bg-gray-800/60 hover:text-gray-100"
+                    }`}
+                  >
+                    {MAIN_TAB_BY_ID.get(viewId)?.label}
+                    {viewCount !== undefined && <CountBadge count={viewCount} />}
+                  </button>
+                );
+              })}
+          </nav>
+          {branchComparison && (
+            <div className="ml-auto min-w-0">
+              <ComparisonSummary
+                branchComparison={branchComparison}
+                isUncommittedOnly={selectedGroup.id === "files"}
+                onBaseChange={() => onMainTabSelect("settings")}
+              />
+            </div>
+          )}
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1">
+        {sidebar}
+        {/* Keyed by view, so each view opens at its top rather than at the last view's scroll position. */}
+        <section key={selectedMainTabId} role="tabpanel" className="min-h-0 min-w-0 flex-1 overflow-auto">
+          {children}
+        </section>
       </div>
-      <div role="tabpanel" className="min-h-0 flex-1 overflow-auto">
-        {children}
-      </div>
-    </section>
+    </div>
   );
+}
+
+function CountBadge({ count }: { count: number }) {
+  return <span className="ml-2 rounded-full bg-neutral-muted px-1.5 py-px text-xs font-medium text-gray-100 tabular-nums">{count}</span>;
+}
+
+function sumCounts(counts: readonly (number | undefined)[]) {
+  const definedCounts = counts.filter((count): count is number => count !== undefined);
+  return definedCounts.length === 0 ? undefined : definedCounts.reduce((total, count) => total + count, 0);
 }

@@ -9,6 +9,7 @@ import {
   NOT_LOGGED_IN_PATTERN,
 } from "./constants";
 import { extractJsonFromText } from "./extractJsonFromText";
+import type { CodeReadingLimits } from "./buildToolArguments";
 import { spawnClaude } from "./spawnClaude";
 import type { ClaudeExecutable } from "./types";
 
@@ -18,6 +19,8 @@ type RunClaudeInput<ResponseSchema extends z.ZodType> = {
   workingDirectory: string;
   timeoutMilliseconds?: number;
   claudeExecutable?: ClaudeExecutable;
+  // Lets Claude read and search the repository, read-only; without it Claude sees only the prompt.
+  codeReadingLimits?: CodeReadingLimits;
 };
 
 type AttemptOutcome<Response> =
@@ -41,6 +44,7 @@ export async function runClaude<ResponseSchema extends z.ZodType>({
   workingDirectory,
   timeoutMilliseconds = DEFAULT_CLAUDE_TIMEOUT_MILLISECONDS,
   claudeExecutable = DEFAULT_CLAUDE_EXECUTABLE,
+  codeReadingLimits,
 }: RunClaudeInput<ResponseSchema>) {
   const startedAt = Date.now();
   // The CLI's validator rejects zod's default draft 2020-12 "$schema" key.
@@ -59,6 +63,7 @@ export async function runClaude<ResponseSchema extends z.ZodType>({
         workingDirectory,
         timeoutMilliseconds,
         claudeExecutable,
+        codeReadingLimits,
       }),
     );
   }
@@ -86,7 +91,9 @@ async function runClaudeAttempt<ResponseSchema extends z.ZodType>({
   workingDirectory,
   timeoutMilliseconds,
   claudeExecutable,
+  codeReadingLimits,
 }: {
+  codeReadingLimits: CodeReadingLimits | undefined;
   attemptPrompt: string;
   responseSchema: ResponseSchema;
   jsonSchemaText: string;
@@ -97,6 +104,7 @@ async function runClaudeAttempt<ResponseSchema extends z.ZodType>({
   const stdoutText = await spawnClaude({
     prompt: attemptPrompt,
     extraArguments: ["--json-schema", jsonSchemaText],
+    codeReadingLimits,
     workingDirectory,
     timeoutMilliseconds,
     claudeExecutable,

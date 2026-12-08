@@ -25,6 +25,8 @@ export function useStagingMutation() {
           body: JSON.stringify({ paths }),
         },
       ),
+    // A read started before staging (on window focus, say) would land after it and undo it on screen.
+    onMutate: () => queryClient.cancelQueries({ queryKey: WORKING_TREE_CHANGES_QUERY_KEY }),
     onSuccess: (workingTreeChanges) =>
       queryClient.setQueryData(
         WORKING_TREE_CHANGES_QUERY_KEY,

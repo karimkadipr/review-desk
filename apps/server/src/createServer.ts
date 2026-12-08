@@ -10,12 +10,17 @@ import { DEFAULT_RECENT_REPOSITORIES_FILE_PATH } from "./repositoryPicker/consta
 import { FolderNotFoundError } from "./repositoryPicker/listFolder";
 import { createReviewStateStore } from "./reviewState/createReviewStateStore";
 import { ReviewTierRulesError } from "./reviewTierRules/ReviewTierRulesError";
-import { resolveClaudeConfigDirectoryPath } from "./features/decisions/readClaudeTranscripts";
+import { createAgentContextReader } from "./features/agentContext/createAgentContextReader";
+import { findClaudeConfigDirectoryPaths } from "./features/agentContext/findClaudeConfigDirectoryPaths";
+import { registerAgentContextRoutes } from "./routes/registerAgentContextRoutes";
+import { registerBigPictureRoutes } from "./routes/registerBigPictureRoutes";
 import { registerClaudeRoutes } from "./routes/registerClaudeRoutes";
 import { registerDecisionsRoutes } from "./routes/registerDecisionsRoutes";
 import { registerLearnRoutes } from "./routes/registerLearnRoutes";
 import { registerRepositoryRoutes } from "./routes/registerRepositoryRoutes";
+import { registerReviewSignalsRoutes } from "./routes/registerReviewSignalsRoutes";
 import { registerReviewStateRoutes } from "./routes/registerReviewStateRoutes";
+import { registerSettingsRoutes } from "./routes/registerSettingsRoutes";
 import { registerTriageRoutes } from "./routes/registerTriageRoutes";
 import { registerWebAppRoutes } from "./routes/registerWebAppRoutes";
 import { registerWorkingTreeRoutes } from "./routes/registerWorkingTreeRoutes";
@@ -33,6 +38,9 @@ type CreateServerOptions = {
   claudeModelName?: string;
   // Defaults to CLAUDE_CONFIG_DIR or ~/.claude; tests pass a temporary folder so real transcripts are never read.
   claudeConfigDirectoryPath?: string;
+  // Where the agent context looks for session history. Defaults to the folder above when a test passes one, and
+  // otherwise to every Claude Code config folder on the machine (findClaudeConfigDirectoryPaths).
+  agentContextConfigDirectoryPaths?: string[];
   // Defaults to ~/.reviewdesk/recent-repositories.json; tests pass a temporary file.
   recentRepositoriesFilePath?: string;
 };
@@ -44,9 +52,15 @@ export async function createServer({
   webAssetsPath,
   batchCharacterBudget,
   claudeModelName,
-  claudeConfigDirectoryPath = resolveClaudeConfigDirectoryPath(process.env),
+  claudeConfigDirectoryPath: requestedClaudeConfigDirectoryPath,
+  agentContextConfigDirectoryPaths,
   recentRepositoriesFilePath = DEFAULT_RECENT_REPOSITORIES_FILE_PATH,
 }: CreateServerOptions) {
+  // Every Claude Code account's sessions are read, so the developer's history is found whichever account they use.
+  const readClaudeConfigDirectoryPaths = async () =>
+    agentContextConfigDirectoryPaths ??
+    (requestedClaudeConfigDirectoryPath ? [requestedClaudeConfigDirectoryPath] : await findClaudeConfigDirectoryPaths(process.env));
+  const readAgentContext = createAgentContextReader(readClaudeConfigDirectoryPaths);
   const claudeExecutable = applyClaudeModelName(claudeExecutableWithoutModel, claudeModelName);
   const server = Fastify({ logger: { level: logLevel } });
 
@@ -78,14 +92,18 @@ export async function createServer({
   });
   registerWorkingTreeRoutes(server, { workingTreeSnapshotStore });
   registerClaudeRoutes(server, { readRepositoryPath: workingTreeSnapshotStore.readRepositoryPath, claudeExecutable });
-  registerTriageRoutes(server, { workingTreeSnapshotStore, claudeExecutable, batchCharacterBudget });
+  registerAgentContextRoutes(server, { workingTreeSnapshotStore, readAgentContext });
+  registerTriageRoutes(server, { workingTreeSnapshotStore, readAgentContext, claudeExecutable, batchCharacterBudget });
   const reviewStateStore = createReviewStateStore(async () => {
     const { repository } = await workingTreeSnapshotStore.readLatestSnapshot();
     return repository.repositoryRootPath;
   });
   registerReviewStateRoutes(server, { reviewStateStore });
   registerLearnRoutes(server, { workingTreeSnapshotStore, reviewStateStore, claudeExecutable, batchCharacterBudget });
-  registerDecisionsRoutes(server, { workingTreeSnapshotStore, claudeConfigDirectoryPath, claudeExecutable });
+  registerDecisionsRoutes(server, { workingTreeSnapshotStore, readClaudeConfigDirectoryPaths, claudeExecutable });
+  registerBigPictureRoutes(server, { workingTreeSnapshotStore, readClaudeConfigDirectoryPaths, claudeExecutable });
+  registerReviewSignalsRoutes(server, { workingTreeSnapshotStore, readClaudeConfigDirectoryPaths, claudeExecutable });
+  registerSettingsRoutes(server, { workingTreeSnapshotStore });
   if (webAssetsPath) await registerWebAppRoutes(server, webAssetsPath);
 
   return server;

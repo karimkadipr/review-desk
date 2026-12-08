@@ -1,216 +1,106 @@
-import { useMemo, useState } from "react";
-import type { ChangedFile } from "@reviewdesk/shared";
-import {
-  EMPTY_DECISION_FILTERS,
-  filterDecisions,
-  listDecisionAreas,
-} from "../../decisions/filterDecisions";
-import type {
-  DecisionFilters,
-  DecisionsRunState,
-  DecisionsView,
-} from "../../decisions/types";
-import { countFilesChangedSinceRun } from "../../learn/countFilesChangedSinceRun";
-import { DecisionDetailsPanel } from "./DecisionDetailsPanel";
-import { DecisionFilterBar } from "./DecisionFilterBar";
+import { useState } from "react";
+import type { DecisionsRunResponse } from "@reviewdesk/shared";
+import type { BranchRunState } from "../../api/useBranchRun";
+import { BranchRunHeader } from "../../bigPicture/BranchRunHeader";
+import { groupByArea } from "../../bigPicture/groupByArea";
+import { DecisionList } from "./DecisionList";
 import { DecisionLogHint } from "./DecisionLogHint";
-import { DecisionMap } from "./DecisionMap";
-import { DecisionsRunStatus } from "./DecisionsRunStatus";
-import { DecisionTimeline } from "./DecisionTimeline";
+import { DecisionPanel } from "./DecisionPanel";
 
 type DecisionsTabProps = {
-  decisionsRunState: DecisionsRunState;
-  changedFiles: readonly ChangedFile[];
-  selectedFilePath: string | undefined;
+  decisionsRunState: BranchRunState<DecisionsRunResponse>;
+  openableFilePaths: ReadonlySet<string>;
   onRunDecisions: () => void;
   onFileOpen: (filePath: string) => void;
 };
 
-export function DecisionsTab({
-  decisionsRunState,
-  changedFiles,
-  selectedFilePath,
-  onRunDecisions,
-  onFileOpen,
-}: DecisionsTabProps) {
-  const [decisionsView, setDecisionsView] = useState<DecisionsView>("map");
-  const [decisionFilters, setDecisionFilters] = useState<DecisionFilters>(
-    EMPTY_DECISION_FILTERS,
-  );
+// The choices behind the whole branch: a list grouped by feature on the left, the chosen one on the right as a short
+// story (what had to be solved, what was decided, why) and the tables, queries and endpoints that came out of it.
+// Each half scrolls on its own, so picking a decision never scrolls the page.
+export function DecisionsTab({ decisionsRunState, openableFilePaths, onRunDecisions, onFileOpen }: DecisionsTabProps) {
+  const decisionsRun = decisionsRunState.run;
+  const decisionGroups = groupByArea(decisionsRun?.decisions ?? []);
+  const hasNoDecisionLog = (decisionsRun?.sourceSummary.logEntryCount ?? 0) === 0;
+  const orderedDecisions = decisionGroups.flatMap(({ items }) => items);
   const [selectedDecisionId, setSelectedDecisionId] = useState<string>();
-  const { completedDecisionsRun, status } = decisionsRunState;
-  const isRunning = status === "running";
-
-  // Memoized so the map lays itself out again only when what it shows changes.
-  const allDecisions = useMemo(
-    () => completedDecisionsRun?.decisions ?? [],
-    [completedDecisionsRun],
+  // A new run may not have the selected decision any more: the first one is shown instead.
+  const selectedIndex = Math.max(
+    orderedDecisions.findIndex((decision) => decision.id === selectedDecisionId),
+    0,
   );
-  const edges = useMemo(
-    () => completedDecisionsRun?.edges ?? [],
-    [completedDecisionsRun],
-  );
-  const areas = useMemo(() => listDecisionAreas(allDecisions), [allDecisions]);
-  const shownDecisions = useMemo(
-    () => filterDecisions(allDecisions, decisionFilters),
-    [allDecisions, decisionFilters],
-  );
-
-  const selectedChangedFile = changedFiles.find(
-    (changedFile) => changedFile.path === selectedFilePath,
-  );
-  const highlightedDecisionIds = useMemo(() => {
-    if (!selectedChangedFile) return undefined;
-    const selectedPaths = [
-      selectedChangedFile.path,
-      selectedChangedFile.previousPath,
-    ].filter(Boolean);
-    return new Set(
-      allDecisions
-        .filter((decision) =>
-          decision.files.some((filePath) => selectedPaths.includes(filePath)),
-        )
-        .map((decision) => decision.id),
-    );
-  }, [allDecisions, selectedChangedFile]);
-
-  const selectedDecision = allDecisions.find(
-    (decision) => decision.id === selectedDecisionId,
-  );
-  const changedFilePaths = new Set(
-    changedFiles.map((changedFile) => changedFile.path),
-  );
-  const filesChangedSinceRunCount =
-    completedDecisionsRun && !isRunning
-      ? countFilesChangedSinceRun(
-          completedDecisionsRun.diffHashByPath,
-          changedFiles,
-        )
-      : 0;
+  const selectedDecision = orderedDecisions[selectedIndex];
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center gap-4 border-b border-gray-800 px-4 py-3">
-        <button
-          type="button"
-          onClick={onRunDecisions}
-          disabled={isRunning}
-          className="shrink-0 rounded bg-blue-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50"
-        >
-          {isRunning
-            ? "Running…"
-            : completedDecisionsRun
-              ? "Run again"
-              : "Map decisions"}
-        </button>
-        <DecisionsRunStatus decisionsRunState={decisionsRunState} />
-      </div>
-
-      {completedDecisionsRun && (
-        <>
-          {filesChangedSinceRunCount > 0 && (
-            <p className="shrink-0 border-b border-gray-800 px-4 py-2 text-sm text-amber-400">
-              {filesChangedSinceRunCount}{" "}
-              {filesChangedSinceRunCount === 1 ? "file has" : "files have"}{" "}
-              changed since this map: run again to update it.
-            </p>
-          )}
-          {selectedChangedFile && highlightedDecisionIds && (
-            <p className="shrink-0 border-b border-gray-800 bg-blue-950/50 px-4 py-1.5 text-xs text-blue-200">
-              {highlightedDecisionIds.size === 0
-                ? `No decision names ${selectedChangedFile.path}.`
-                : `Highlighting ${highlightedDecisionIds.size} ${highlightedDecisionIds.size === 1 ? "decision" : "decisions"} that touched ${selectedChangedFile.path}.`}
-            </p>
-          )}
-          {allDecisions.length > 0 && (
-            <DecisionFilterBar
-              decisionsView={decisionsView}
-              onDecisionsViewChange={setDecisionsView}
-              decisionFilters={decisionFilters}
-              onDecisionFiltersChange={setDecisionFilters}
-              areas={areas}
-              shownDecisionCount={shownDecisions.length}
-              totalDecisionCount={allDecisions.length}
+      <BranchRunHeader
+        runState={decisionsRunState}
+        firstRunLabel="Explain the decisions"
+        onRun={onRunDecisions}
+      />
+      {decisionsRun && selectedDecision ? (
+        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+          <aside className="shrink-0 border-border-muted max-lg:border-b lg:w-80 lg:overflow-y-auto lg:border-r">
+            <DecisionList
+              decisionGroups={decisionGroups}
+              selectedDecisionId={selectedDecision.id}
+              onDecisionSelect={setSelectedDecisionId}
             />
-          )}
-        </>
-      )}
-
-      <div className="flex min-h-0 flex-1">
-        <div className="min-w-0 flex-1">
-          {completedDecisionsRun && allDecisions.length > 0 ? (
-            decisionsView === "map" ? (
-              <DecisionMap
-                decisions={shownDecisions}
-                edges={edges}
-                areas={areas}
-                selectedDecisionId={selectedDecisionId}
-                highlightedDecisionIds={highlightedDecisionIds}
-                onDecisionSelect={setSelectedDecisionId}
-              />
-            ) : (
-              <DecisionTimeline
-                decisions={shownDecisions}
-                selectedDecisionId={selectedDecisionId}
-                highlightedDecisionIds={highlightedDecisionIds}
-                onDecisionSelect={setSelectedDecisionId}
-              />
-            )
-          ) : (
-            !isRunning && (
-              <div className="space-y-3 overflow-y-auto p-4 text-sm text-gray-400">
-                {completedDecisionsRun ? (
-                  <p>Claude found no decisions supported by the sources.</p>
-                ) : (
-                  <p className="max-w-xl">
-                    Decisions maps the choices the AI made while building this
-                    change, from its decision log, your Claude Code session
-                    transcripts since the last commit and, as a last resort, the
-                    diff. Click a decision to see the question, the option
-                    chosen and the ones rejected.
-                  </p>
-                )}
-                {(completedDecisionsRun?.sourceSummary.logEntryCount ?? 0) ===
-                  0 && (
-                  <DecisionLogHint
-                    decisionLogPath={
-                      completedDecisionsRun?.sourceSummary.decisionLogPath ??
-                      ".ai/decisions.jsonl"
-                    }
-                  />
-                )}
-              </div>
-            )
-          )}
+            {hasNoDecisionLog && (
+              <details className="mx-3 mb-3 text-xs text-fg-muted">
+                <summary className="cursor-pointer">No decision log: how to get more reliable decisions</summary>
+                <div className="mt-2">
+                  <DecisionLogHint decisionLogPath={decisionsRun.sourceSummary.decisionLogPath} />
+                </div>
+              </details>
+            )}
+          </aside>
+          <div className="min-w-0 flex-1 lg:overflow-y-auto">
+            <DecisionPanel
+              key={selectedDecision.id}
+              decision={selectedDecision}
+              position={selectedIndex + 1}
+              decisionCount={orderedDecisions.length}
+              openableFilePaths={openableFilePaths}
+              onFileOpen={onFileOpen}
+              onStep={(offset) => {
+                const steppedDecision = orderedDecisions[selectedIndex + offset];
+                if (steppedDecision) setSelectedDecisionId(steppedDecision.id);
+              }}
+            />
+          </div>
         </div>
-        {selectedDecision && completedDecisionsRun && (
-          <DecisionDetailsPanel
-            decision={selectedDecision}
-            decisions={allDecisions}
-            edges={edges}
-            changedFilePaths={changedFilePaths}
-            onFileOpen={onFileOpen}
-            onDecisionSelect={setSelectedDecisionId}
-            onClose={() => setSelectedDecisionId(undefined)}
-          />
-        )}
-      </div>
-      {completedDecisionsRun &&
-        allDecisions.length > 0 &&
-        completedDecisionsRun.sourceSummary.logEntryCount === 0 && (
-          <details className="shrink-0 border-t border-gray-800 px-4 py-2 text-xs text-gray-400">
-            <summary className="cursor-pointer">
-              No decision log: how to get a more reliable map
-            </summary>
-            <div className="mt-2">
-              <DecisionLogHint
-                decisionLogPath={
-                  completedDecisionsRun.sourceSummary.decisionLogPath
-                }
-              />
-            </div>
-          </details>
-        )}
+      ) : (
+        decisionsRunState.status !== "running" &&
+        decisionsRunState.status !== "loading" && (
+          <div className="max-w-2xl space-y-3 p-6 text-gray-300">
+            {decisionsRun ? (
+              <p>{describeEmptyRun(decisionsRun)}</p>
+            ) : (
+              <>
+                <p>
+                  Decisions explains the choices behind this whole branch, every commit plus uncommitted work: what had
+                  to be solved, what was decided and why, and the tables, queries and endpoints that came out of it.
+                </p>
+                <p className="text-fg-muted">
+                  Claude reads the decision log if there is one, your Claude Code sessions since the branch started, the
+                  commits and the diff, and can open files in the repository (read-only) to quote the code. A run is
+                  capped at $3 and its result is kept, so opening this tab again is free.
+                </p>
+              </>
+            )}
+            {hasNoDecisionLog && <DecisionLogHint decisionLogPath=".ai/decisions.jsonl" />}
+          </div>
+        )
+      )}
     </div>
   );
+}
+
+// Why a finished run has no decisions: nothing to read is a different answer from nothing found.
+function describeEmptyRun({ sourceSummary, branchComparison }: DecisionsRunResponse) {
+  const hasNothingToRead =
+    sourceSummary.commitCount === 0 && sourceSummary.sentFileCount === 0 && sourceSummary.logEntryCount === 0 &&
+    sourceSummary.transcriptMessageCount === 0;
+  if (!hasNothingToRead) return "Claude found no decisions supported by the sources.";
+  return `There was nothing to read: compared with ${branchComparison.baseRef ?? "its base"}, this branch has no commits, no changes and no Claude Code messages. If it was already merged, pick the branch it started from in Settings.`;
 }

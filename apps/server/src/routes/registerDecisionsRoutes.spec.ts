@@ -105,9 +105,6 @@ describe("POST /api/decisions", { timeout: 30_000 }, () => {
       ["d2", "log", "low"],
     ]);
     expect(decisionsRun.droppedDecisionCount).toBe(1);
-    expect(decisionsRun.edges).toEqual([
-      { from: "d1", to: "d2", type: "led_to" },
-    ]);
     expect(decisionsRun.sourceSummary).toMatchObject({
       logEntryCount: 2,
       isInferringFromDiff: false,

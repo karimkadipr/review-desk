@@ -15,3 +15,6 @@ export const CHANGE_KIND_BADGES: Record<ChangeKind, ChangeKindBadge> = {
   "type-changed": { letter: "T", label: "Type changed", className: "text-purple-400" },
   unmerged: { letter: "U", label: "Unmerged (conflict)", className: "text-red-400" },
 };
+
+// Each level of the file tree steps in by this much, as in GitHub's file tree.
+export const SIDEBAR_INDENT_PIXELS = 12;

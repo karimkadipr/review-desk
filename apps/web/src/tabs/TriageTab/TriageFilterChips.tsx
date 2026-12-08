@@ -1,3 +1,4 @@
+import { SCORE_TIER_STYLES } from "../../triage/constants";
 import { TRIAGE_FILTERS } from "./constants";
 import type { TriageFilterId } from "./types";
 
@@ -9,7 +10,7 @@ type TriageFilterChipsProps = {
 
 export function TriageFilterChips({ selectedFilterId, fileCountByFilterId, onFilterSelect }: TriageFilterChipsProps) {
   return (
-    <div className="flex gap-2">
+    <div className="flex flex-wrap gap-4">
       {TRIAGE_FILTERS.map((triageFilter) => {
         const isSelected = triageFilter.id === selectedFilterId;
         return (
@@ -18,13 +19,16 @@ export function TriageFilterChips({ selectedFilterId, fileCountByFilterId, onFil
             type="button"
             aria-pressed={isSelected}
             onClick={() => onFilterSelect(triageFilter.id)}
-            className={`rounded-full border px-3 py-0.5 text-sm ${
-              isSelected
-                ? "border-blue-600 bg-blue-600 text-white"
-                : "border-gray-700 bg-gray-900 text-gray-300 hover:bg-gray-800"
-            }`}
+            className={`text-sm ${isSelected ? "font-semibold text-gray-100" : "text-fg-muted hover:text-gray-100"}`}
           >
-            {triageFilter.label} <span className={isSelected ? "text-blue-100" : "text-gray-500"}>{fileCountByFilterId[triageFilter.id]}</span>
+            {triageFilter.label}{" "}
+            <span
+              className={`ml-0.5 text-xs tabular-nums ${
+                triageFilter.id === "all" ? "text-fg-muted" : SCORE_TIER_STYLES[triageFilter.id].counterClassName
+              }`}
+            >
+              {fileCountByFilterId[triageFilter.id]}
+            </span>
           </button>
         );
       })}

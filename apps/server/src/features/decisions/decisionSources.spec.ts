@@ -158,8 +158,9 @@ describe("readClaudeTranscripts", () => {
     ]);
 
     const claudeTranscripts = await readClaudeTranscripts({
-      claudeConfigDirectoryPath,
+      claudeConfigDirectoryPaths: [claudeConfigDirectoryPath],
       repositoryRootPath,
+      branchName: null,
       messagesSince: new Date("2026-12-01T00:00:00Z"),
     });
     expect(claudeTranscripts.sessionCount).toBe(1);
@@ -170,11 +171,38 @@ describe("readClaudeTranscripts", () => {
     ).toEqual(["first", "second"]);
   });
 
+  it("keeps only messages written on the branch under review, and doesn't count other branches' sessions", async () => {
+    // One session that switches branches midway, and newer sessions about other branches only.
+    await writeSession("switching.jsonl", new Date("2026-12-05T00:00:00Z"), [
+      transcriptLine({ type: "user", gitBranch: "staging", timestamp: "2026-12-04T00:00:00Z", message: { content: "staging talk" } }),
+      transcriptLine({ type: "user", gitBranch: "feature", timestamp: "2026-12-04T01:00:00Z", message: { content: "feature talk" } }),
+      transcriptLine({ type: "user", timestamp: "2026-12-04T02:00:00Z", message: { content: "no branch recorded" } }),
+    ]);
+    for (let sessionIndex = 0; sessionIndex < 6; sessionIndex += 1) {
+      await writeSession(`other-${sessionIndex}.jsonl`, new Date(`2026-12-06T0${sessionIndex}:00:00Z`), [
+        transcriptLine({ type: "user", gitBranch: "other", timestamp: "2026-12-06T00:00:00Z", message: { content: "switch to oxlint" } }),
+      ]);
+    }
+
+    const claudeTranscripts = await readClaudeTranscripts({
+      claudeConfigDirectoryPaths: [claudeConfigDirectoryPath],
+      repositoryRootPath,
+      branchName: "feature",
+      messagesSince: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(claudeTranscripts.sessionCount).toBe(1);
+    expect(claudeTranscripts.transcriptMessages.map((transcriptMessage) => transcriptMessage.text)).toEqual([
+      "feature talk",
+      "no branch recorded",
+    ]);
+  });
+
   it("returns nothing when Claude Code has no folder for the repository", async () => {
     await expect(
       readClaudeTranscripts({
-        claudeConfigDirectoryPath,
+        claudeConfigDirectoryPaths: [claudeConfigDirectoryPath],
         repositoryRootPath,
+        branchName: null,
         messagesSince: null,
       }),
     ).resolves.toEqual({ sessionCount: 0, transcriptMessages: [] });

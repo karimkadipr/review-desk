@@ -43,7 +43,7 @@ export function SkillLevelEditor({ learnSkillLevel, onLearnSkillLevelSave }: Ski
       />
       <p className="text-xs text-gray-400">Claude skips basics you already know. Changing this re-runs every batch on the next run.</p>
       <div className="flex gap-2">
-        <button type="submit" className="rounded bg-blue-600 px-3 py-1 text-sm text-white hover:bg-blue-500">
+        <button type="submit" className="h-7 rounded-md border border-white/10 bg-primary-button px-3 text-sm font-medium text-white hover:bg-primary-button-hover">
           Save
         </button>
         <button

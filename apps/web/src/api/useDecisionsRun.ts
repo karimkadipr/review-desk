@@ -1,37 +1,36 @@
-import { useState } from "react";
-import { decisionsRunEventSchema } from "@reviewdesk/shared";
-import { applyDecisionsRunEvent } from "../decisions/applyDecisionsRunEvent";
-import type { DecisionsRunState } from "../decisions/types";
-import { postAndReadServerSentEvents } from "./postAndReadServerSentEvents";
+import { decisionsRunEventSchema, storedDecisionsResponseSchema, type DecisionsRunResponse } from "@reviewdesk/shared";
+import { fetchFromApi } from "./fetchFromApi";
+import { useBranchRun, type BranchRunWatch } from "./useBranchRun";
 
-const IDLE_DECISIONS_RUN_STATE: DecisionsRunState = {
-  status: "idle",
-  sourceSummary: undefined,
-  completedDecisionsRun: undefined,
-  errorMessage: undefined,
-};
+function describeSources(decisionsRunEvent: { sourceSummary: DecisionsRunResponse["sourceSummary"] }) {
+  const { sourceSummary } = decisionsRunEvent;
+  return [
+    `${sourceSummary.commitCount} ${sourceSummary.commitCount === 1 ? "commit" : "commits"}`,
+    sourceSummary.logEntryCount > 0 ? `${sourceSummary.logEntryCount} logged decisions` : "",
+    sourceSummary.transcriptMessageCount > 0
+      ? `${sourceSummary.transcriptMessageCount} messages from ${sourceSummary.transcriptSessionCount} Claude Code sessions`
+      : "",
+    `${sourceSummary.sentFileCount} diffs`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
 
-export function useDecisionsRun() {
-  const [decisionsRunState, setDecisionsRunState] = useState<DecisionsRunState>(IDLE_DECISIONS_RUN_STATE);
-
-  async function startDecisionsRun() {
-    setDecisionsRunState((previousState) => ({ ...previousState, status: "running", sourceSummary: undefined, errorMessage: undefined }));
-
-    try {
-      await postAndReadServerSentEvents("/api/decisions", (eventData) => {
-        const decisionsRunEvent = decisionsRunEventSchema.parse(JSON.parse(eventData));
-        setDecisionsRunState((previousState) => applyDecisionsRunEvent(previousState, decisionsRunEvent));
-      });
-      setDecisionsRunState((previousState) =>
-        previousState.status === "running"
-          ? { ...previousState, status: "failed", errorMessage: "The server closed the connection before the map was ready." }
-          : previousState,
-      );
-    } catch (decisionsError) {
-      const errorMessage = decisionsError instanceof Error ? decisionsError.message : String(decisionsError);
-      setDecisionsRunState((previousState) => ({ ...previousState, status: "failed", errorMessage }));
-    }
-  }
-
-  return { decisionsRunState, startDecisionsRun };
+export function useDecisionsRun(branchRunWatch: BranchRunWatch) {
+  return useBranchRun<DecisionsRunResponse, typeof decisionsRunEventSchema>({
+    ...branchRunWatch,
+    url: "/api/decisions",
+    readStoredRun: async () => (await fetchFromApi("/api/decisions", storedDecisionsResponseSchema)).decisionsRun,
+    eventSchema: decisionsRunEventSchema,
+    readEvent: (decisionsRunEvent) => {
+      if (decisionsRunEvent.type === "started") {
+        return {
+          type: "started",
+          progressMessage: `Claude is reading ${describeSources(decisionsRunEvent)}, and the code where it needs to. This can take a few minutes.`,
+        };
+      }
+      if (decisionsRunEvent.type === "completed") return { type: "completed", run: decisionsRunEvent.decisionsRun };
+      return decisionsRunEvent;
+    },
+  });
 }

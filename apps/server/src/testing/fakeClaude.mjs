@@ -16,6 +16,17 @@ function readPromptFilePaths() {
   return [...prompt.matchAll(/^--- FILE: (.+?) \(/gm)].map((fileHeaderMatch) => fileHeaderMatch[1]);
 }
 
+// With a <task> section: "matches" for files that came with <author-intent>, "unclear" for the rest.
+function readIntentFields(filePath) {
+  if (!prompt.includes("<task>")) return {};
+  const fileSection = prompt.split(`--- FILE: ${filePath} (`)[1]?.split("--- FILE: ")[0] ?? "";
+  const hasAuthorIntent = fileSection.includes("<author-intent>");
+  return {
+    intentMatch: hasAuthorIntent ? "matches" : "unclear",
+    intentNote: hasAuthorIntent ? fileSection.match(/^Asked: (.*)$/m)?.[1] ?? "" : "No recorded edit",
+  };
+}
+
 function printTriageAnswer(filePaths) {
   const files = filePaths.map((filePath) => ({
     path: filePath,
@@ -25,6 +36,7 @@ function printTriageAnswer(filePaths) {
     summary: "Fake summary",
     watchFor: [],
     confidence: "high",
+    ...readIntentFields(filePath),
   }));
   printEnvelope({ result: "", structured_output: { files }, total_cost_usd: 0.02 });
 }
@@ -87,15 +99,16 @@ function printLearnMergeAnswer() {
 
 // Decisions answer: every log line as a "log" decision, one "transcript" decision per transcript message containing
 // "decided" (quoting it), one "inferred" decision per diff file when inferring is allowed, plus one made-up "log"
-// decision the server must drop, and an edge from the first decision to the second.
+// decision the server must drop. Each inferred decision says it produced the file's first added line.
 function printDecisionsAnswer() {
   const createDecision = (id, source, evidence, files = []) => ({
     id,
     title: `Decision ${id}`,
-    question: `Question for ${id}?`,
+    situation: `Situation for ${id}.`,
     chosen: `Choice ${id}`,
     alternatives: [{ option: "Other option", whyRejected: "Fake reason" }],
     reason: `Fake reason for ${id}`,
+    produced: source === "inferred" ? [{ kind: "function", name: `Code for ${id}`, path: files[0], snippet: evidence }] : [],
     files,
     area: source === "inferred" ? "Code" : "Data model",
     risk: "low",
@@ -110,7 +123,7 @@ function printDecisionsAnswer() {
   const transcriptDecisions = [...readPromptSection("session-transcript").matchAll(/^\[[^\]]+\] \w+: (.*decided.*)$/gm)].map(
     (messageMatch, messageIndex) => createDecision(`transcript-${messageIndex + 1}`, "transcript", messageMatch[1]),
   );
-  const isInferring = !prompt.includes("do NOT add decisions from the diff");
+  const isInferring = !prompt.includes("do NOT add decisions from the code");
   const inferredDecisions = isInferring
     ? readSectionFiles(readPromptSection("diff")).map((file, fileIndex) =>
         createDecision(`inferred-${fileIndex + 1}`, "inferred", file.firstAddedLine, [file.path]),
@@ -122,14 +135,33 @@ function printDecisionsAnswer() {
     ...inferredDecisions,
     createDecision("invented-log-id", "log", "Nothing backs this"),
   ];
-  const edges = decisions.length >= 2 ? [{ from: decisions[0].id, to: decisions[1].id, type: "led_to" }] : [];
-  printEnvelope({ result: "", structured_output: { decisions, edges }, total_cost_usd: 0.05 });
+  printEnvelope({ result: "", structured_output: { decisions }, total_cost_usd: 0.05 });
+}
+
+// Overview and Data flow: one part and one flow step per diff file, quoting its first added line, plus a step in a
+// file the branch never touched, which Claude wrongly calls "new" so the server must correct it to "unchanged".
+function printBigPictureAnswer() {
+  const files = readSectionFiles(readPromptSection("diff"));
+  const requests = readPromptSection("developer-requests").trim();
+  const overview = {
+    requirement: `Requested: ${requests}`,
+    summary: "Fake summary of the feature.",
+    parts: files.map((file) => ({ name: `Part ${file.path}`, kind: "service", description: "Fake part", paths: [file.path], status: "changed" })),
+    reviewFocus: ["Fake focus"],
+  };
+  const steps = [
+    ...files.map((file) => ({ layer: "server", title: `Step in ${file.path}`, detail: "Fake detail", code: file.firstAddedLine, path: file.path, status: "changed" })),
+    { layer: "database", title: "Existing database client", detail: "Fake", code: "invented();", path: "src/untouched.ts", status: "new" },
+  ];
+  const flows = [{ id: "save", name: "Saving a thing", direction: "write", trigger: "The user saves", summary: "Fake flow", steps }];
+  printEnvelope({ result: "", structured_output: { overview, flows }, total_cost_usd: 0.4 });
 }
 
 const isLearnMergePrompt = prompt.includes("<known-topics>");
 
 const scenarios = {
   decisions: () => printDecisionsAnswer(),
+  "big-picture": () => printBigPictureAnswer(),
   learn: () => (isLearnMergePrompt ? printLearnMergeAnswer() : printLearnBatchAnswer()),
   "learn-merge-failing": () =>
     isLearnMergePrompt ? printEnvelope({ result: "No JSON for the merge." }) : printLearnBatchAnswer(),

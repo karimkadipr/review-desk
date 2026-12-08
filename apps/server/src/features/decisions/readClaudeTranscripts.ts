@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { z } from "zod";
+import { keepBranchRecords } from "../agentContext/keepBranchRecords";
 import {
   MAXIMUM_TOTAL_TRANSCRIPT_CHARACTERS,
   MAXIMUM_TRANSCRIPT_FILE_BYTES,
@@ -81,7 +82,7 @@ function readMessageText(
     .join("\n");
 }
 
-function cleanMessageText(messageText: string) {
+export function cleanMessageText(messageText: string) {
   if (TRANSCRIPT_PLUMBING_MESSAGE_PATTERN.test(messageText)) return "";
   const cleanedText = messageText
     .replace(TRANSCRIPT_SYSTEM_TAG_PATTERN, "")
@@ -140,27 +141,11 @@ async function findProjectFolderPath(
     : path.join(projectsPath, matchingFolderName);
 }
 
-// Reads the newest sessions for this repository, keeping only messages written since the last commit: those are
-// the ones that produced the uncommitted change under review. Missing folders simply mean no transcripts.
-export async function readClaudeTranscripts({
-  claudeConfigDirectoryPath,
-  repositoryRootPath,
-  messagesSince,
-}: {
-  claudeConfigDirectoryPath: string;
-  repositoryRootPath: string;
-  messagesSince: Date | null;
-}): Promise<ClaudeTranscripts> {
-  const projectFolderPath = await findProjectFolderPath(
-    claudeConfigDirectoryPath,
-    repositoryRootPath,
-  );
-  if (projectFolderPath === undefined) return EMPTY_CLAUDE_TRANSCRIPTS;
-
-  const sessionFileNames = (await readdir(projectFolderPath)).filter(
+async function listSessionFiles(projectFolderPath: string) {
+  const sessionFileNames = (await readdir(projectFolderPath).catch(() => [] as string[])).filter(
     (fileName) => fileName.endsWith(".jsonl"),
   );
-  const sessionFiles = await Promise.all(
+  return Promise.all(
     sessionFileNames.map(async (fileName) => {
       const filePath = path.join(projectFolderPath, fileName);
       const fileStats = await stat(filePath);
@@ -171,7 +156,34 @@ export async function readClaudeTranscripts({
       };
     }),
   );
-  const recentSessionFiles = sessionFiles
+}
+
+// Reads the newest sessions for this repository from every given Claude Code config folder, keeping only messages
+// written on the branch under review since its work started (the branch's start, or the last commit). Missing
+// folders mean none.
+export async function readClaudeTranscripts({
+  claudeConfigDirectoryPaths,
+  repositoryRootPath,
+  branchName,
+  messagesSince,
+}: {
+  claudeConfigDirectoryPaths: readonly string[];
+  repositoryRootPath: string;
+  // null keeps every branch's messages (a detached HEAD).
+  branchName: string | null;
+  messagesSince: Date | null;
+}): Promise<ClaudeTranscripts> {
+  const projectFolderPaths = (
+    await Promise.all(
+      claudeConfigDirectoryPaths.map((claudeConfigDirectoryPath) =>
+        findProjectFolderPath(claudeConfigDirectoryPath, repositoryRootPath),
+      ),
+    )
+  ).filter((projectFolderPath): projectFolderPath is string => projectFolderPath !== undefined);
+  if (projectFolderPaths.length === 0) return EMPTY_CLAUDE_TRANSCRIPTS;
+
+  const sessionFiles = (await Promise.all(projectFolderPaths.map(listSessionFiles))).flat();
+  const candidateSessionFiles = sessionFiles
     .filter(
       (sessionFile) => sessionFile.byteCount <= MAXIMUM_TRANSCRIPT_FILE_BYTES,
     )
@@ -182,20 +194,17 @@ export async function readClaudeTranscripts({
     .sort(
       (first, second) =>
         second.modifiedAt.getTime() - first.modifiedAt.getTime(),
-    )
-    .slice(0, MAXIMUM_TRANSCRIPT_SESSIONS);
+    );
 
-  const sessionMessageLists = await Promise.all(
-    recentSessionFiles.map(async (sessionFile) =>
-      parseTranscriptFile(
-        await readFile(sessionFile.filePath, "utf8"),
-        messagesSince,
-      ),
-    ),
-  );
-  const nonEmptySessionMessageLists = sessionMessageLists.filter(
-    (sessionMessages) => sessionMessages.length > 0,
-  );
+  // Newest first, counting only sessions with something said on this branch: sessions about other branches in the
+  // same folder don't use up the limit.
+  const nonEmptySessionMessageLists: TranscriptMessage[][] = [];
+  for (const sessionFile of candidateSessionFiles) {
+    if (nonEmptySessionMessageLists.length >= MAXIMUM_TRANSCRIPT_SESSIONS) break;
+    const sessionText = await readFile(sessionFile.filePath, "utf8").catch(() => "");
+    const sessionMessages = parseTranscriptFile(keepBranchRecords(sessionText, branchName), messagesSince);
+    if (sessionMessages.length > 0) nonEmptySessionMessageLists.push(sessionMessages);
+  }
 
   // Newest messages first until the budget runs out, then back into time order.
   const newestFirstMessages = nonEmptySessionMessageLists

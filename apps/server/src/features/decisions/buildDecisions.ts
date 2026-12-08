@@ -1,7 +1,6 @@
 import type {
   Decision,
   DecisionAnswer,
-  DecisionEdge,
   DecisionLogEntry,
   DecisionsAnswer,
 } from "@reviewdesk/shared";
@@ -15,6 +14,8 @@ type BuildDecisionsInput = {
   transcriptMessages: readonly TranscriptMessage[];
   diffTextByPath: ReadonlyMap<string, string>;
   isInferringFromDiff: boolean;
+  // Whether a "produced" snippet is really in that file, as it is now or in its diff.
+  isProducedSnippetFound: (filePath: string, snippet: string) => boolean;
 };
 
 // Lowercase, straight quotes, one space: a quote that differs only in typography still counts as found.
@@ -81,12 +82,13 @@ function buildDecisionFromLogEntry(logEntry: DecisionLogEntry): Decision {
   return {
     id: logEntry.id,
     title: logEntry.title,
-    question: logEntry.question,
+    situation: logEntry.question,
     chosen: logEntry.chosen,
     alternatives: logEntry.alternatives
       .slice(0, 3)
       .map((option) => ({ option, whyRejected: "" })),
     reason: logEntry.reason,
+    produced: [],
     files: logEntry.files,
     area: FALLBACK_DECISION_AREA,
     risk: logEntry.risk,
@@ -97,8 +99,8 @@ function buildDecisionFromLogEntry(logEntry: DecisionLogEntry): Decision {
   };
 }
 
-// Claude shortens and connects; the server decides what is true. A "log" decision must match a log line, and keeps
-// that line's risk, files and time. A transcript quote must be found in a message, which also dates the decision.
+// Claude writes the story; the server decides what is true. A "log" decision must match a log line, and keeps that
+// line's risk, files and time. A transcript quote must be found in a message, which also dates the decision.
 // Inferred decisions are dropped while the log exists. Log entries Claude left out are added back as written.
 export function buildDecisions({
   decisionsAnswer,
@@ -106,12 +108,12 @@ export function buildDecisions({
   transcriptMessages,
   diffTextByPath,
   isInferringFromDiff,
+  isProducedSnippetFound,
 }: BuildDecisionsInput) {
   const logEntryById = new Map(
     logEntries.map((logEntry) => [logEntry.id, logEntry]),
   );
   const usedDecisionIds = new Set<string>();
-  const renamedIdByAnswerId = new Map<string, string>();
   const logDecisions: Decision[] = [];
   const otherDecisions: Decision[] = [];
   let droppedDecisionCount = 0;
@@ -124,12 +126,20 @@ export function buildDecisions({
     for (let suffix = 2; isTaken(uniqueId); suffix += 1)
       uniqueId = `${answerId}-${suffix}`;
     usedDecisionIds.add(uniqueId);
-    if (!renamedIdByAnswerId.has(answerId) && !logEntryById.has(answerId))
-      renamedIdByAnswerId.set(answerId, uniqueId);
     return uniqueId;
   }
 
+  function checkProduced(decisionAnswer: DecisionAnswer) {
+    return decisionAnswer.produced.map((producedArtifact) => ({
+      ...producedArtifact,
+      isSnippetVerified:
+        producedArtifact.snippet.trim() !== "" &&
+        isProducedSnippetFound(producedArtifact.path, producedArtifact.snippet),
+    }));
+  }
+
   decisionsAnswer.decisions.forEach((decisionAnswer: DecisionAnswer) => {
+    const produced = checkProduced(decisionAnswer);
     if (decisionAnswer.source === "log") {
       const logEntry = logEntryById.get(decisionAnswer.id);
       if (logEntry === undefined || usedDecisionIds.has(logEntry.id)) {
@@ -137,9 +147,9 @@ export function buildDecisions({
         return;
       }
       usedDecisionIds.add(logEntry.id);
-      renamedIdByAnswerId.set(logEntry.id, logEntry.id);
       logDecisions.push({
         ...decisionAnswer,
+        produced,
         risk: logEntry.risk,
         files:
           logEntry.files.length > 0 ? logEntry.files : decisionAnswer.files,
@@ -159,6 +169,7 @@ export function buildDecisions({
       );
       otherDecisions.push({
         ...decisionAnswer,
+        produced,
         id: claimUniqueId(decisionAnswer.id),
         timestamp: evidenceMessage?.timestamp ?? null,
         isEvidenceVerified: evidenceMessage !== undefined,
@@ -166,28 +177,26 @@ export function buildDecisions({
       return;
     }
 
-    // An inferred decision, or a "transcript" one when no transcript was sent, which can only have come from the diff.
+    // An inferred decision, or a "transcript" one when no transcript was sent, which can only have come from the code.
     if (!isInferringFromDiff) {
       droppedDecisionCount += 1;
       return;
     }
     otherDecisions.push({
       ...decisionAnswer,
+      produced,
       id: claimUniqueId(decisionAnswer.id),
       source: "inferred",
       timestamp: null,
-      isEvidenceVerified: isEvidenceInDiff(
-        decisionAnswer.evidence,
-        decisionAnswer.files,
-        diffTextByPath,
-      ),
+      isEvidenceVerified:
+        isEvidenceInDiff(decisionAnswer.evidence, decisionAnswer.files, diffTextByPath) ||
+        isProducedEvidence(decisionAnswer.evidence, produced),
     });
   });
 
   logEntries.forEach((logEntry) => {
     if (usedDecisionIds.has(logEntry.id)) return;
     usedDecisionIds.add(logEntry.id);
-    renamedIdByAnswerId.set(logEntry.id, logEntry.id);
     logDecisions.push(buildDecisionFromLogEntry(logEntry));
   });
 
@@ -197,26 +206,13 @@ export function buildDecisions({
     Math.max(0, MAXIMUM_DECISIONS - logDecisions.length),
   );
   droppedDecisionCount += otherDecisions.length - keptOtherDecisions.length;
-  const decisions = [...logDecisions, ...keptOtherDecisions];
+  return { decisions: [...logDecisions, ...keptOtherDecisions], droppedDecisionCount };
+}
 
-  const keptDecisionIds = new Set(decisions.map((decision) => decision.id));
-  const edgeKeys = new Set<string>();
-  const edges: DecisionEdge[] = [];
-  decisionsAnswer.edges.forEach((answerEdge) => {
-    const fromId = renamedIdByAnswerId.get(answerEdge.from) ?? answerEdge.from;
-    const toId = renamedIdByAnswerId.get(answerEdge.to) ?? answerEdge.to;
-    // One edge per pair: "A led_to B" and "B depends_on A" say the same thing, and both would draw a loop.
-    const pairKey = [fromId, toId].sort().join("\0");
-    if (
-      fromId === toId ||
-      !keptDecisionIds.has(fromId) ||
-      !keptDecisionIds.has(toId) ||
-      edgeKeys.has(pairKey)
-    )
-      return;
-    edgeKeys.add(pairKey);
-    edges.push({ from: fromId, to: toId, type: answerEdge.type });
-  });
-
-  return { decisions, edges, droppedDecisionCount };
+// Claude may read files outside the diff; evidence quoted from a snippet the server found in a file counts too.
+function isProducedEvidence(evidence: string, produced: Decision["produced"]) {
+  return produced.some(
+    (producedArtifact) =>
+      producedArtifact.isSnippetVerified && isSnippetInDiff(evidence, producedArtifact.snippet),
+  );
 }

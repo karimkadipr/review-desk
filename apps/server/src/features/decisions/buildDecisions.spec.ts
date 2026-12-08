@@ -7,10 +7,11 @@ function createAnswer(
 ): DecisionAnswer {
   return {
     title: `Title ${overrides.id}`,
-    question: "Why?",
+    situation: "We needed a choice.",
     chosen: "This",
     alternatives: [],
     reason: "Because",
+    produced: [],
     files: [],
     area: "API",
     risk: "low",
@@ -53,17 +54,12 @@ describe("buildDecisions", () => {
           createAnswer({ id: "made-up", source: "log" }),
           createAnswer({ id: "guess", source: "inferred", evidence: "x" }),
         ],
-        edges: [
-          { from: "use-postgres", to: "missed", type: "led_to" },
-          { from: "use-postgres", to: "made-up", type: "led_to" },
-          { from: "use-postgres", to: "use-postgres", type: "led_to" },
-          { from: "missed", to: "use-postgres", type: "depends_on" },
-        ],
       },
       logEntries: [logEntry, missedLogEntry],
       transcriptMessages: [],
       diffTextByPath: new Map(),
       isInferringFromDiff: false,
+      isProducedSnippetFound: () => false,
     });
 
     expect(result.decisions).toEqual([
@@ -84,9 +80,6 @@ describe("buildDecisions", () => {
       }),
     ]);
     expect(result.droppedDecisionCount).toBe(2);
-    expect(result.edges).toEqual([
-      { from: "use-postgres", to: "missed", type: "led_to" },
-    ]);
   });
 
   it("dates a transcript decision by the message holding its quote, and flags a quote it can't find", () => {
@@ -104,7 +97,6 @@ describe("buildDecisions", () => {
             evidence: "never said",
           }),
         ],
-        edges: [{ from: "queue", to: "queue-2", type: "depends_on" }],
       },
       logEntries: [],
       transcriptMessages: [
@@ -117,6 +109,7 @@ describe("buildDecisions", () => {
       ],
       diffTextByPath: new Map(),
       isInferringFromDiff: true,
+      isProducedSnippetFound: () => false,
     });
 
     expect(result.decisions).toEqual([
@@ -130,9 +123,6 @@ describe("buildDecisions", () => {
         timestamp: null,
         isEvidenceVerified: false,
       }),
-    ]);
-    expect(result.edges).toEqual([
-      { from: "queue", to: "queue-2", type: "depends_on" },
     ]);
   });
 
@@ -168,12 +158,12 @@ describe("buildDecisions", () => {
             evidence: "no transcript was sent",
           }),
         ],
-        edges: [],
       },
       logEntries: [],
       transcriptMessages: [],
       diffTextByPath,
       isInferringFromDiff: true,
+      isProducedSnippetFound: () => false,
     });
 
     expect(
@@ -200,7 +190,6 @@ describe("buildDecisions", () => {
         decisions: [
           createAnswer({ id: "t", source: "transcript", evidence: "hi" }),
         ],
-        edges: [],
       },
       logEntries,
       transcriptMessages: [
@@ -208,8 +197,37 @@ describe("buildDecisions", () => {
       ],
       diffTextByPath: new Map(),
       isInferringFromDiff: false,
+      isProducedSnippetFound: () => false,
     });
     expect(result.decisions).toHaveLength(26);
     expect(result.droppedDecisionCount).toBe(1);
+  });
+
+  it("checks each produced snippet with the given finder, and never verifies an empty one", () => {
+    const result = buildDecisions({
+      decisionsAnswer: {
+        decisions: [
+          createAnswer({
+            id: "lines-table",
+            source: "inferred",
+            evidence: "create table invoice_lines",
+            produced: [
+              { kind: "table", name: "invoice_lines", path: "db/schema.sql", snippet: "create table invoice_lines (" },
+              { kind: "query", name: "made up", path: "db/schema.sql", snippet: "select nothing" },
+              { kind: "other", name: "no snippet", path: "db/schema.sql", snippet: "" },
+            ],
+          }),
+        ],
+      },
+      logEntries: [],
+      transcriptMessages: [],
+      diffTextByPath: new Map(),
+      isInferringFromDiff: true,
+      isProducedSnippetFound: (_filePath, snippet) => snippet.startsWith("create table"),
+    });
+    const [decision] = result.decisions;
+    expect(decision?.produced.map((producedArtifact) => producedArtifact.isSnippetVerified)).toEqual([true, false, false]);
+    // Inferred evidence quoted from a verified snippet counts, though the diff wasn't sent.
+    expect(decision?.isEvidenceVerified).toBe(true);
   });
 });

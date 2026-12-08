@@ -102,7 +102,7 @@ export function RepositoryPickerDialog({
 
           {recentRepositoryPaths.length > 0 && (
             <section>
-              <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
+              <h3 className="mb-1 text-xs font-semibold text-gray-500">
                 Recent
               </h3>
               <ul className="divide-y divide-gray-800 rounded border border-gray-800">
@@ -134,7 +134,7 @@ export function RepositoryPickerDialog({
           )}
 
           <section>
-            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
+            <h3 className="mb-1 text-xs font-semibold text-gray-500">
               Browse
             </h3>
             <div className="flex items-center gap-2 rounded-t border border-b-0 border-gray-800 bg-gray-950 px-3 py-1.5">
