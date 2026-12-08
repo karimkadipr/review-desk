@@ -90,7 +90,6 @@ export function MainTabs({ selectedMainTabId, onMainTabSelect, tabCounts, sideba
               <ComparisonSummary
                 branchComparison={branchComparison}
                 isUncommittedOnly={selectedGroup.id === "files"}
-                onBaseChange={() => onMainTabSelect("settings")}
               />
             </div>
           )}

@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import {
   fileReviewUpdateSchema,
+  itemReviewUpdateSchema,
   knownLearnTopicUpdateSchema,
   learnSkillLevelUpdateSchema,
   type ApiErrorResponse,
@@ -26,6 +27,11 @@ export function registerReviewStateRoutes(server: FastifyInstance, { reviewState
   server.put("/api/review-state/file", async (request, reply) => {
     const fileReviewUpdate = parseRequestBody(fileReviewUpdateSchema, request.body, reply);
     return fileReviewUpdate ? reviewStateStore.updateFileReview(fileReviewUpdate) : reply;
+  });
+
+  server.put("/api/review-state/item", async (request, reply) => {
+    const itemReviewUpdate = parseRequestBody(itemReviewUpdateSchema, request.body, reply);
+    return itemReviewUpdate ? reviewStateStore.updateItemReview(itemReviewUpdate) : reply;
   });
 
   server.put("/api/review-state/learn-skill-level", async (request, reply) => {

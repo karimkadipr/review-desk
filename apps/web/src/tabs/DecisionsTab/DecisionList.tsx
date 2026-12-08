@@ -2,11 +2,14 @@ import type { KeyboardEvent } from "react";
 import type { Decision, DecisionRisk } from "@reviewdesk/shared";
 import { DECISION_RISK_COLORS } from "../../bigPicture/constants";
 import { PRODUCED_ARTIFACT_KIND_STYLES } from "../../bigPicture/visualStyles";
-import { XIcon } from "../../ui/icons";
+import { ReviewProgress, ReviewStatusMark } from "../../review/ReviewControls";
+import type { ItemReviewStatus } from "../../review/reviewItems";
+import { CheckIcon, XIcon } from "../../ui/icons";
 
 type DecisionListProps = {
   decisionGroups: readonly { area: string; items: readonly Decision[] }[];
   selectedDecisionId: string;
+  readReviewStatus: (decision: Decision) => ItemReviewStatus;
   onDecisionSelect: (decisionId: string) => void;
 };
 
@@ -18,8 +21,11 @@ function decisionButtonId(decisionId: string) {
 
 // Every decision of the branch in one column, grouped by feature: a risk bar on top, then one row per decision with
 // its risk as a coloured edge and small marks for what it produced and how many options it beat. Arrow keys move.
-export function DecisionList({ decisionGroups, selectedDecisionId, onDecisionSelect }: DecisionListProps) {
+export function DecisionList({ decisionGroups, selectedDecisionId, readReviewStatus, onDecisionSelect }: DecisionListProps) {
   const decisions = decisionGroups.flatMap(({ items }) => items);
+  const reviewStatusById = new Map(decisions.map((decision) => [decision.id, readReviewStatus(decision)]));
+  const countReviewed = (someDecisions: readonly Decision[]) =>
+    someDecisions.filter((decision) => reviewStatusById.get(decision.id) === "reviewed").length;
   const decisionCountByRisk = { high: 0, medium: 0, low: 0 };
   decisions.forEach((decision) => {
     decisionCountByRisk[decision.risk] += 1;
@@ -57,10 +63,13 @@ export function DecisionList({ decisionGroups, selectedDecisionId, onDecisionSel
             </span>
           ))}
         </p>
+        <ReviewProgress reviewedCount={countReviewed(decisions)} totalCount={decisions.length} />
       </div>
 
       {decisionGroups.map(({ area, items }) => {
         const highRiskCount = items.filter((decision) => decision.risk === "high").length;
+        const reviewedCount = countReviewed(items);
+        const isAreaReviewed = reviewedCount === items.length;
         return (
           // Each area is its own block: a header band, then its decisions hung off a guide line, so it reads which
           // decisions belong to which part of the feature.
@@ -76,7 +85,15 @@ export function DecisionList({ decisionGroups, selectedDecisionId, onDecisionSel
                     {highRiskCount}
                   </span>
                 )}
-                <span className="rounded-full bg-neutral-muted px-1.5 py-px font-medium text-gray-100 tabular-nums">{items.length}</span>
+                <span
+                  title={`${reviewedCount} of ${items.length} reviewed`}
+                  className={`flex items-center gap-1 rounded-full px-1.5 py-px font-medium tabular-nums ${
+                    isAreaReviewed ? "bg-success-fg/15 text-success-fg" : "bg-neutral-muted text-gray-100"
+                  }`}
+                >
+                  {isAreaReviewed ? <CheckIcon size={10} strokeWidth={2.5} /> : reviewedCount > 0 && <span className="text-fg-muted">{reviewedCount}/</span>}
+                  {items.length}
+                </span>
               </span>
             </h3>
             <ul className="mt-1.5 mr-2 ml-4 space-y-1 border-l border-border-default pl-1.5">
@@ -85,6 +102,7 @@ export function DecisionList({ decisionGroups, selectedDecisionId, onDecisionSel
                   <DecisionRow
                     decision={decision}
                     isSelected={decision.id === selectedDecisionId}
+                    reviewStatus={reviewStatusById.get(decision.id) ?? "unreviewed"}
                     onSelect={() => onDecisionSelect(decision.id)}
                   />
                 </li>
@@ -98,7 +116,9 @@ export function DecisionList({ decisionGroups, selectedDecisionId, onDecisionSel
   );
 }
 
-function DecisionRow({ decision, isSelected, onSelect }: { decision: Decision; isSelected: boolean; onSelect: () => void }) {
+type DecisionRowProps = { decision: Decision; isSelected: boolean; reviewStatus: ItemReviewStatus; onSelect: () => void };
+
+function DecisionRow({ decision, isSelected, reviewStatus, onSelect }: DecisionRowProps) {
   const riskColor = DECISION_RISK_COLORS[decision.risk];
   const producedKinds = [...new Set(decision.produced.map((producedArtifact) => producedArtifact.kind))];
   return (
@@ -111,7 +131,11 @@ function DecisionRow({ decision, isSelected, onSelect }: { decision: Decision; i
     >
       <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: riskColor }} title={`${decision.risk} risk`} />
       <span className="min-w-0 flex-1">
-      <span className={`line-clamp-2 text-sm leading-5 ${isSelected ? "font-medium text-gray-50" : "text-gray-300"}`}>
+      <span
+        className={`line-clamp-2 text-sm leading-5 ${
+          isSelected ? "font-medium text-gray-50" : reviewStatus === "reviewed" ? "text-gray-500" : "text-gray-300"
+        }`}
+      >
         {decision.title}
       </span>
       {(producedKinds.length > 0 || decision.alternatives.length > 0) && (
@@ -133,6 +157,7 @@ function DecisionRow({ decision, isSelected, onSelect }: { decision: Decision; i
         </span>
       )}
       </span>
+      <ReviewStatusMark status={reviewStatus} className="mt-0.5" />
     </button>
   );
 }

@@ -1,6 +1,6 @@
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
-import { apiErrorResponseSchema, claudeConnectionTestResponseSchema } from "@reviewdesk/shared";
+import { apiErrorResponseSchema, claudeAccountResponseSchema, claudeConnectionTestResponseSchema } from "@reviewdesk/shared";
 import { createServer } from "../createServer";
 import { createFakeClaudeExecutable } from "../testing/createFakeClaudeExecutable";
 
@@ -47,5 +47,51 @@ describe("POST /api/claude/connection-test", { timeout: 20_000 }, () => {
 
     expect(testResponse.statusCode).toBe(502);
     expect(apiErrorResponseSchema.parse(testResponse.json()).message).toContain("run `claude` once");
+  });
+});
+
+describe("GET /api/claude/account", { timeout: 20_000 }, () => {
+  it("names the account Claude Code is signed in with", async () => {
+    const server = await createServer({
+      repositoryPath: tmpdir(),
+      logLevel: "silent",
+      claudeExecutable: createFakeClaudeExecutable("account-signed-in"),
+    });
+
+    const accountResponse = await server.inject({ method: "GET", url: "/api/claude/account" });
+
+    expect(accountResponse.statusCode).toBe(200);
+    expect(claudeAccountResponseSchema.parse(accountResponse.json())).toEqual({
+      status: "signed-in",
+      authMethod: "claude.ai",
+      email: "dev@example.com",
+      organizationName: "Example Org",
+      planName: "Max 20x",
+      configDirectory: "/home/dev/.claude",
+    });
+  });
+
+  it("says so when Claude Code is signed out", async () => {
+    const server = await createServer({
+      repositoryPath: tmpdir(),
+      logLevel: "silent",
+      claudeExecutable: createFakeClaudeExecutable("account-signed-out"),
+    });
+
+    const accountResponse = await server.inject({ method: "GET", url: "/api/claude/account" });
+
+    expect(claudeAccountResponseSchema.parse(accountResponse.json())).toEqual({ status: "signed-out", configDirectory: null });
+  });
+
+  it("explains when Claude Code can't report its login", async () => {
+    const server = await createServer({
+      repositoryPath: tmpdir(),
+      logLevel: "silent",
+      claudeExecutable: createFakeClaudeExecutable("not-json"),
+    });
+
+    const accountResponse = await server.inject({ method: "GET", url: "/api/claude/account" });
+
+    expect(claudeAccountResponseSchema.parse(accountResponse.json())).toMatchObject({ status: "unknown" });
   });
 });

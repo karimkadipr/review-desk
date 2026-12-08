@@ -119,7 +119,7 @@ function buildModelArguments(modelName: string | undefined) {
 }
 
 // On Windows `claude` is a .cmd shim: killing the shell alone would leave the node process running.
-function killProcessTree(childProcess: ChildProcess) {
+export function killProcessTree(childProcess: ChildProcess) {
   if (process.platform === "win32" && childProcess.pid !== undefined) {
     spawn("taskkill", ["/pid", String(childProcess.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
     return;

@@ -69,15 +69,24 @@ describe("readBranchSnapshot", { timeout: 30_000 }, () => {
     expect(branchSnapshot.branchStartedAt).toBeNull();
   });
 
-  it("compares with the next usual base when the chosen one already contains the whole branch", async () => {
+  it("compares with the next usual base when the automatic one already contains the whole branch", async () => {
     // feature was merged into staging; main doesn't have it yet.
     await temporaryRepository.git.raw(["branch", "staging", "feature"]);
-    await writeSettings({ baseBranch: "staging" });
     const repository = await openRepository(temporaryRepository.repositoryRootPath);
     const branchSnapshot = await readBranchSnapshot(repository);
     expect(branchSnapshot.branchComparison).toMatchObject({ baseBranch: "main", baseRef: "main", changedFileCount: 3 });
     expect(branchSnapshot.branchComparison.commits.map((commit) => commit.subject)).toEqual(["Add c", "Add b"]);
     expect(branchSnapshot.branchComparison.note).toContain("staging already contains every commit of this branch");
+  });
+
+  it("keeps a picked base that already contains the whole branch, and shows the uncommitted work", async () => {
+    await temporaryRepository.git.raw(["branch", "staging", "feature"]);
+    await writeSettings({ baseBranch: "staging" });
+    const repository = await openRepository(temporaryRepository.repositoryRootPath);
+    const branchSnapshot = await readBranchSnapshot(repository);
+    expect(branchSnapshot.branchComparison).toMatchObject({ baseBranch: "staging", baseRef: "staging", isBaseBranchFromSettings: true, commits: [] });
+    expect(branchSnapshot.branchChanges.map((branchChange) => branchChange.path)).toEqual(["src/a.ts"]);
+    expect(branchSnapshot.branchComparison.note).toContain("only the uncommitted changes are shown");
   });
 
   it("refuses a branch name that Git would read as an option", async () => {

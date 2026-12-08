@@ -72,7 +72,7 @@ export function RunProgress({ runProgress, progressMessage, usualDurationMillise
   );
 }
 
-function useElapsedMilliseconds(startedAt: number) {
+export function useElapsedMilliseconds(startedAt: number) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const intervalHandle = window.setInterval(() => setNow(Date.now()), 1000);
@@ -81,7 +81,7 @@ function useElapsedMilliseconds(startedAt: number) {
   return Math.max(0, now - startedAt);
 }
 
-function formatDuration(milliseconds: number) {
+export function formatDuration(milliseconds: number) {
   const totalSeconds = Math.round(milliseconds / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;

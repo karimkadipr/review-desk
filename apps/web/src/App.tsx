@@ -6,16 +6,20 @@ import { useAgentContextQuery } from "./api/useAgentContextQuery";
 import { useBranchChangesQuery } from "./api/useBranchChangesQuery";
 import { useBigPictureRun } from "./api/useBigPictureRun";
 import { useDecisionsRun } from "./api/useDecisionsRun";
+import { useFlowDetails } from "./api/useFlowDetails";
+import { useItemReviews } from "./api/useItemReviews";
 import { useLearnPreferenceUpdates } from "./api/useLearnPreferenceUpdates";
 import { useLearnRun } from "./api/useLearnRun";
 import { useRedFlagsQuery, useSessionReportQuery } from "./api/useReviewSignalQueries";
 import { useRisksRun } from "./api/useRisksRun";
 import { useReviewStateQuery } from "./api/useReviewStateQuery";
+import { useSettings } from "./api/useSettings";
 import { useStagingMutation } from "./api/useStagingMutation";
 import { useTriageRun } from "./api/useTriageRun";
 import { useWorkingTreeChangesQuery } from "./api/useWorkingTreeChangesQuery";
 import { ChangedFilesSidebar } from "./layout/ChangedFilesSidebar";
 import { FileDiffDrawer } from "./layout/FileDiffDrawer";
+import { FileViewerDrawer, type FileViewTarget } from "./layout/FileViewerDrawer";
 import { MainTabs } from "./layout/MainTabs";
 import { DEFAULT_MAIN_TAB_ID, MAIN_TAB_IDS_WITHOUT_SIDEBAR } from "./layout/MainTabs/constants";
 import type { MainTabId } from "./layout/MainTabs/types";
@@ -37,16 +41,26 @@ export function App() {
   const agentContextQuery = useAgentContextQuery(
     fingerprintChanges(workingTreeChangesQuery.data, { withStaging: true }),
   );
-  // Staging doesn't change what the branch-wide tabs explain, so it isn't part of what they watch.
+  // Staging doesn't change what the branch-wide tabs explain, so it isn't part of what they watch. The base branch
+  // does: picking another one reloads every branch-wide view for the new comparison.
+  const settingsQuery = useSettings().settingsQuery;
+  const uncommittedFingerprint = fingerprintChanges(workingTreeChangesQuery.data, { withStaging: false });
+  const comparedBase = settingsQuery.data
+    ? `${settingsQuery.data.branchComparison.baseRef}@${settingsQuery.data.branchComparison.mergeBaseCommit}`
+    : settingsQuery.isError
+      ? ""
+      : undefined;
   const branchRunWatch = {
     branchName: workingTreeChangesQuery.data?.branchName,
-    changesFingerprint: fingerprintChanges(workingTreeChangesQuery.data, { withStaging: false }),
+    changesFingerprint:
+      uncommittedFingerprint === undefined || comparedBase === undefined ? undefined : `${uncommittedFingerprint}\nbase:${comparedBase}`,
   };
   const { triageRunState, startTriageRun } = useTriageRun();
   const reviewStateQuery = useReviewStateQuery();
   const { learnRunState, startLearnRun } = useLearnRun();
   const { runState: decisionsRunState, startRun: startDecisionsRun } = useDecisionsRun(branchRunWatch);
   const { runState: bigPictureRunState, startRun: startBigPictureRun } = useBigPictureRun(branchRunWatch);
+  const flowDetails = useFlowDetails(bigPictureRunState.run, branchRunWatch.changesFingerprint);
   const { runState: risksRunState, startRun: startRisksRun } = useRisksRun(branchRunWatch);
   const redFlagsQuery = useRedFlagsQuery(branchRunWatch.changesFingerprint);
   const sessionReportQuery = useSessionReportQuery(branchRunWatch.changesFingerprint);
@@ -55,7 +69,7 @@ export function App() {
   const queryClient = useQueryClient();
   useEffect(() => {
     void queryClient.invalidateQueries({ queryKey: SETTINGS_QUERY_KEY });
-  }, [queryClient, branchRunWatch.changesFingerprint]);
+  }, [queryClient, uncommittedFingerprint]);
   const [selectedFlowId, setSelectedFlowId] = useState<string>();
   const { updateKnownLearnTopic, updateLearnSkillLevel, learnPreferenceError } =
     useLearnPreferenceUpdates();
@@ -63,6 +77,8 @@ export function App() {
   const [selectedFilePath, setSelectedFilePath] = useState<string>();
   const [selectedMainTabId, setSelectedMainTabId] = useState<MainTabId>(DEFAULT_MAIN_TAB_ID);
   const [drawerFilePath, setDrawerFilePath] = useState<string>();
+  const [fileViewTarget, setFileViewTarget] = useState<FileViewTarget>();
+  const closeFileViewer = useCallback(() => setFileViewTarget(undefined), []);
 
   const changedFiles = workingTreeChangesQuery.data?.changedFiles ?? [];
   // Only files with uncommitted changes have a diff in Files changed; others are shown as plain paths.
@@ -72,6 +88,13 @@ export function App() {
     (branchChangesQuery.data?.changedFiles ?? []).map((branchChangedFile) => [branchChangedFile.path, branchChangedFile]),
   );
   const branchFilePaths = new Set([...branchChangedFileByPath.keys(), ...openableFilePaths]);
+  const { itemReviews, itemReviewError } = useItemReviews({
+    branchName: workingTreeChangesQuery.data?.branchName,
+    reviewState: reviewStateQuery.data,
+    diffHashByPath: branchChangesQuery.data
+      ? new Map(branchChangesQuery.data.changedFiles.map((branchChangedFile) => [branchChangedFile.path, branchChangedFile.diffHash]))
+      : undefined,
+  });
   const drawerChangedFile = drawerFilePath === undefined ? undefined : branchChangedFileByPath.get(drawerFilePath);
   const selectedChangedFile = changedFiles.find(
     (changedFile) => changedFile.path === selectedFilePath,
@@ -90,6 +113,7 @@ export function App() {
       `Couldn't load your Learn settings: ${reviewStateQuery.error.message}`,
     learnPreferenceError &&
       `Couldn't save your Learn settings: ${learnPreferenceError.message}`,
+    itemReviewError && `Couldn't save what you marked reviewed: ${itemReviewError.message}`,
     stagingMutation.error &&
       `Couldn't change what is staged: ${stagingMutation.error.message}`,
   ].filter((errorMessage) => Boolean(errorMessage));
@@ -227,6 +251,7 @@ export function App() {
           <DecisionsTab
             decisionsRunState={decisionsRunState}
             openableFilePaths={branchFilePaths}
+            itemReviews={itemReviews}
             onRunDecisions={() => void startDecisionsRun()}
             onFileOpen={openBranchFileDiff}
           />
@@ -237,8 +262,11 @@ export function App() {
             selectedFlowId={selectedFlowId}
             onFlowSelect={setSelectedFlowId}
             openableFilePaths={branchFilePaths}
+            itemReviews={itemReviews}
             onRunBigPicture={() => void startBigPictureRun()}
             onFileOpen={openBranchFileDiff}
+            flowDetails={flowDetails}
+            onFileView={setFileViewTarget}
           />
         )}
         {selectedMainTabId === "redFlags" && (
@@ -248,6 +276,7 @@ export function App() {
             redFlagsError={redFlagsQuery.error?.message}
             risksRunState={risksRunState}
             openableFilePaths={branchFilePaths}
+            itemReviews={itemReviews}
             onRunRisks={() => void startRisksRun()}
             onFileOpen={openBranchFileDiff}
           />
@@ -256,6 +285,7 @@ export function App() {
           <ImpactTab
             risksRunState={risksRunState}
             openableFilePaths={branchFilePaths}
+            itemReviews={itemReviews}
             onRunRisks={() => void startRisksRun()}
             onFileOpen={openBranchFileDiff}
           />
@@ -271,6 +301,20 @@ export function App() {
         )}
         {selectedMainTabId === "settings" && <SettingsTab />}
       </MainTabs>
+      {fileViewTarget && (
+        <FileViewerDrawer
+          fileViewTarget={fileViewTarget}
+          onOpenDiff={
+            branchChangedFileByPath.has(fileViewTarget.filePath)
+              ? () => {
+                  setFileViewTarget(undefined);
+                  openBranchFileDiff(fileViewTarget.filePath);
+                }
+              : undefined
+          }
+          onClose={closeFileViewer}
+        />
+      )}
       {drawerChangedFile && (
         <FileDiffDrawer
           branchChangedFile={drawerChangedFile}

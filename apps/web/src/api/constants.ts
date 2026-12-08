@@ -16,3 +16,7 @@ export const RED_FLAGS_QUERY_KEY = ["red-flags"];
 export const SESSION_REPORT_QUERY_KEY = ["session-report"];
 
 export const BRANCH_CHANGES_QUERY_KEY = ["branch-changes"];
+
+export const CLAUDE_ACCOUNT_QUERY_KEY = ["claude-account"];
+
+export const FLOW_DETAILS_QUERY_KEY = ["flow-details"];

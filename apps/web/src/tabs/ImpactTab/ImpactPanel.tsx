@@ -2,10 +2,14 @@ import type { ReactNode } from "react";
 import type { Impact, ImpactHandling } from "@reviewdesk/shared";
 import { IMPACT_HANDLING_TEXT, IMPACT_KIND_LABELS, SEVERITY_LABELS } from "../../reviewSignals/constants";
 import { FileLocation } from "../../reviewSignals/FileLocation";
+import { ReviewToggleButton } from "../../review/ReviewControls";
+import type { ItemReviewStatus } from "../../review/reviewItems";
 import { SeverityDot } from "../../reviewSignals/SeverityDot";
 
 type ImpactPanelProps = {
   impact: Impact;
+  reviewStatus: ItemReviewStatus;
+  onReviewedChange: (isReviewed: boolean) => void;
   openableFilePaths: ReadonlySet<string>;
   onFileOpen: (filePath: string) => void;
 };
@@ -14,7 +18,7 @@ const HANDLING_ORDER: Record<ImpactHandling, number> = { "not-updated": 0, uncle
 
 // One impact, always in the same order: what changed and what could break, then every user of it with whether the
 // branch updated it (the ones it didn't first), then where the changed thing lives.
-export function ImpactPanel({ impact, openableFilePaths, onFileOpen }: ImpactPanelProps) {
+export function ImpactPanel({ impact, reviewStatus, onReviewedChange, openableFilePaths, onFileOpen }: ImpactPanelProps) {
   const dependents = [...impact.dependents].sort((first, second) => HANDLING_ORDER[first.handling] - HANDLING_ORDER[second.handling]);
   return (
     <article className="mx-auto w-full max-w-5xl space-y-5 px-6 py-5">
@@ -26,7 +30,10 @@ export function ImpactPanel({ impact, openableFilePaths, onFileOpen }: ImpactPan
           </span>
           <span>· {IMPACT_KIND_LABELS[impact.kind]}</span>
         </p>
-        <h2 className="text-xl font-semibold leading-7 text-gray-100">{impact.title}</h2>
+        <div className="flex items-start gap-4">
+          <h2 className="min-w-0 flex-1 text-xl font-semibold leading-7 text-gray-100">{impact.title}</h2>
+          <ReviewToggleButton status={reviewStatus} onReviewedChange={onReviewedChange} hasShortcut />
+        </div>
       </header>
 
       <div className="grid gap-2 md:grid-cols-2">

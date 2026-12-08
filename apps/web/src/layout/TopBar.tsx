@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
 import type { WorkingTreeChangesResponse } from "@reviewdesk/shared";
 import { BranchIcon, KebabIcon, RepoIcon, SyncIcon } from "../ui/icons";
+import { useCloseOnOutsideClick } from "../ui/useCloseOnOutsideClick";
+import { ClaudeAccountMenu } from "./ClaudeAccountMenu";
 import { ClaudeConnectionTestButton } from "./ClaudeConnectionTestButton";
 import { RepositoryPicker } from "./RepositoryPicker";
 
@@ -10,20 +11,6 @@ type TopBarProps = {
   isRefreshing: boolean;
   onRefresh: () => void;
 };
-
-// A <details> menu stays open until its summary is clicked again; close it on any click elsewhere, as GitHub's do.
-function useCloseOnOutsideClick() {
-  const detailsRef = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    function closeIfOutside(mouseEvent: MouseEvent) {
-      const detailsElement = detailsRef.current;
-      if (detailsElement?.open && !detailsElement.contains(mouseEvent.target as Node)) detailsElement.open = false;
-    }
-    document.addEventListener("mousedown", closeIfOutside);
-    return () => document.removeEventListener("mousedown", closeIfOutside);
-  }, []);
-  return detailsRef;
-}
 
 export function TopBar({ workingTreeChanges, isRepositoryUnavailable, isRefreshing, onRefresh }: TopBarProps) {
   const moreMenuRef = useCloseOnOutsideClick();
@@ -48,6 +35,7 @@ export function TopBar({ workingTreeChanges, isRepositoryUnavailable, isRefreshi
         <span className="text-xs text-attention-fg">No commits yet</span>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-2">
+        <ClaudeAccountMenu />
         <button
           type="button"
           onClick={onRefresh}

@@ -1,8 +1,11 @@
 import { useState } from "react";
 import type { DecisionsRunResponse } from "@reviewdesk/shared";
 import type { BranchRunState } from "../../api/useBranchRun";
+import type { ItemReviews } from "../../api/useItemReviews";
 import { BranchRunHeader } from "../../bigPicture/BranchRunHeader";
 import { groupByArea } from "../../bigPicture/groupByArea";
+import { useReviewShortcut } from "../../review/ReviewControls";
+import { decisionReviewItem } from "../../review/reviewItems";
 import { DecisionList } from "./DecisionList";
 import { DecisionLogHint } from "./DecisionLogHint";
 import { DecisionPanel } from "./DecisionPanel";
@@ -10,6 +13,7 @@ import { DecisionPanel } from "./DecisionPanel";
 type DecisionsTabProps = {
   decisionsRunState: BranchRunState<DecisionsRunResponse>;
   openableFilePaths: ReadonlySet<string>;
+  itemReviews: ItemReviews;
   onRunDecisions: () => void;
   onFileOpen: (filePath: string) => void;
 };
@@ -17,7 +21,7 @@ type DecisionsTabProps = {
 // The choices behind the whole branch: a list grouped by feature on the left, the chosen one on the right as a short
 // story (what had to be solved, what was decided, why) and the tables, queries and endpoints that came out of it.
 // Each half scrolls on its own, so picking a decision never scrolls the page.
-export function DecisionsTab({ decisionsRunState, openableFilePaths, onRunDecisions, onFileOpen }: DecisionsTabProps) {
+export function DecisionsTab({ decisionsRunState, openableFilePaths, itemReviews, onRunDecisions, onFileOpen }: DecisionsTabProps) {
   const decisionsRun = decisionsRunState.run;
   const decisionGroups = groupByArea(decisionsRun?.decisions ?? []);
   const hasNoDecisionLog = (decisionsRun?.sourceSummary.logEntryCount ?? 0) === 0;
@@ -29,6 +33,11 @@ export function DecisionsTab({ decisionsRunState, openableFilePaths, onRunDecisi
     0,
   );
   const selectedDecision = orderedDecisions[selectedIndex];
+  const selectedReviewStatus = selectedDecision ? itemReviews.readStatus(decisionReviewItem(selectedDecision)) : undefined;
+  function setSelectedReviewed(isReviewed: boolean) {
+    if (selectedDecision) itemReviews.setReviewed(decisionReviewItem(selectedDecision), isReviewed);
+  }
+  useReviewShortcut(selectedDecision ? () => setSelectedReviewed(selectedReviewStatus !== "reviewed") : undefined);
 
   return (
     <div className="flex h-full flex-col">
@@ -43,6 +52,7 @@ export function DecisionsTab({ decisionsRunState, openableFilePaths, onRunDecisi
             <DecisionList
               decisionGroups={decisionGroups}
               selectedDecisionId={selectedDecision.id}
+              readReviewStatus={(decision) => itemReviews.readStatus(decisionReviewItem(decision))}
               onDecisionSelect={setSelectedDecisionId}
             />
             {hasNoDecisionLog && (
@@ -60,6 +70,8 @@ export function DecisionsTab({ decisionsRunState, openableFilePaths, onRunDecisi
               decision={selectedDecision}
               position={selectedIndex + 1}
               decisionCount={orderedDecisions.length}
+              reviewStatus={selectedReviewStatus ?? "unreviewed"}
+              onReviewedChange={setSelectedReviewed}
               openableFilePaths={openableFilePaths}
               onFileOpen={onFileOpen}
               onStep={(offset) => {

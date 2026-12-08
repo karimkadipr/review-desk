@@ -1,4 +1,4 @@
-import type { FileReviewUpdate, KnownLearnTopicUpdate, ReviewState } from "./reviewState";
+import type { FileReviewUpdate, ItemReviewUpdate, KnownLearnTopicUpdate, ReviewState } from "./reviewState";
 
 export function applyFileReviewUpdate(reviewState: ReviewState, fileReviewUpdate: FileReviewUpdate): ReviewState {
   const otherFileEntries = Object.entries(reviewState.reviewedDiffHashByPath).filter(
@@ -19,4 +19,12 @@ export function applyKnownLearnTopicUpdate(
     (existingTopic) => existingTopic.id !== knownLearnTopic.id,
   );
   return { ...reviewState, knownLearnTopics: isKnown ? [...otherKnownTopics, knownLearnTopic] : otherKnownTopics };
+}
+
+export function applyItemReviewUpdate(reviewState: ReviewState, { itemKey, fingerprint, isReviewed }: ItemReviewUpdate): ReviewState {
+  const otherItemEntries = Object.entries(reviewState.reviewedItemFingerprintByKey).filter(
+    ([reviewedItemKey]) => reviewedItemKey !== itemKey,
+  );
+  const updatedItemEntries = isReviewed ? [...otherItemEntries, [itemKey, fingerprint] as const] : otherItemEntries;
+  return { ...reviewState, reviewedItemFingerprintByKey: Object.fromEntries(updatedItemEntries) };
 }

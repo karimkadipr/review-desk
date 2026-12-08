@@ -1,6 +1,9 @@
 import type { Claim, RedFlag, RedFlagKind, RedFlagsResponse, RisksRunResponse } from "@reviewdesk/shared";
 import type { BranchRunState } from "../api/useBranchRun";
+import type { ItemReviews } from "../api/useItemReviews";
 import { BranchRunHeader } from "../bigPicture/BranchRunHeader";
+import { ReviewProgress, ReviewToggleButton } from "../review/ReviewControls";
+import { claimReviewItem, redFlagReviewItem } from "../review/reviewItems";
 import { CLAIM_VERDICT_TEXT, RED_FLAG_KIND_TEXT, SEVERITY_LABELS, SEVERITY_ORDER } from "../reviewSignals/constants";
 import { FileLocation } from "../reviewSignals/FileLocation";
 import { SeverityDot } from "../reviewSignals/SeverityDot";
@@ -12,6 +15,7 @@ type RedFlagsTabProps = {
   redFlagsError: string | undefined;
   risksRunState: BranchRunState<RisksRunResponse>;
   openableFilePaths: ReadonlySet<string>;
+  itemReviews: ItemReviews;
   onRunRisks: () => void;
   onFileOpen: (filePath: string) => void;
 };
@@ -24,6 +28,7 @@ export function RedFlagsTab({
   redFlagsError,
   risksRunState,
   openableFilePaths,
+  itemReviews,
   onRunRisks,
   onFileOpen,
 }: RedFlagsTabProps) {
@@ -35,6 +40,9 @@ export function RedFlagsTab({
   redFlags?.redFlags.forEach((redFlag) => {
     flagCountBySeverity[redFlag.severity] += 1;
   });
+  // What the reviewer has to get through: every finding and every claim the diff doesn't back up.
+  const reviewItems = [...unbackedClaims.map(claimReviewItem), ...(redFlags?.redFlags ?? []).map(redFlagReviewItem)];
+  const reviewedCount = reviewItems.filter((reviewItem) => itemReviews.readStatus(reviewItem) === "reviewed").length;
 
   return (
     <div className="flex min-h-full flex-col">
@@ -62,6 +70,11 @@ export function RedFlagsTab({
               </span>
             </p>
           )}
+          {reviewItems.length > 0 && (
+            <div className="max-w-xs pt-2">
+              <ReviewProgress reviewedCount={reviewedCount} totalCount={reviewItems.length} />
+            </div>
+          )}
           {redFlagsError && <p className="text-sm text-danger-fg">Couldn't scan the diff: {redFlagsError}</p>}
           {isRedFlagsLoading && !redFlags && <p className="text-sm text-fg-muted">Reading the branch's diff…</p>}
         </header>
@@ -69,7 +82,7 @@ export function RedFlagsTab({
         {risksRun ? (
           unbackedClaims.length > 0 && (
             <Section title="Said done, not in the diff" count={unbackedClaims.length}>
-              <ClaimList claims={unbackedClaims} openableFilePaths={openableFilePaths} onFileOpen={onFileOpen} />
+              <ClaimList claims={unbackedClaims} itemReviews={itemReviews} openableFilePaths={openableFilePaths} onFileOpen={onFileOpen} />
             </Section>
           )
         ) : (
@@ -96,9 +109,24 @@ export function RedFlagsTab({
           >
             <p className="-mt-1 text-sm text-fg-muted">{RED_FLAG_KIND_TEXT[kind].explanation}</p>
             <ul className="divide-y divide-border-muted rounded-md border border-border-default">
-              {flags.map((redFlag) => (
-                <li key={`${redFlag.path}:${redFlag.line}:${redFlag.excerpt}`} className="space-y-1 px-3 py-2">
-                  <FileLocation filePath={redFlag.path} line={redFlag.line} openableFilePaths={openableFilePaths} onFileOpen={onFileOpen} />
+              {flags.map((redFlag) => {
+                const reviewItem = redFlagReviewItem(redFlag);
+                const reviewStatus = itemReviews.readStatus(reviewItem);
+                return (
+                <li
+                  key={`${redFlag.path}:${redFlag.line}:${redFlag.excerpt}`}
+                  className={`space-y-1 px-3 py-2 ${reviewStatus === "reviewed" ? "opacity-60" : ""}`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="min-w-0 flex-1">
+                      <FileLocation filePath={redFlag.path} line={redFlag.line} openableFilePaths={openableFilePaths} onFileOpen={onFileOpen} />
+                    </span>
+                    <ReviewToggleButton
+                      status={reviewStatus}
+                      onReviewedChange={(isReviewed) => itemReviews.setReviewed(reviewItem, isReviewed)}
+                      size="small"
+                    />
+                  </div>
                   <p className="overflow-x-auto font-mono text-xs whitespace-pre text-gray-300">
                     {redFlag.line !== null && (
                       <span className={redFlag.isRemovedLine ? "text-[#ff7b72]" : "text-success-fg"}>{redFlag.isRemovedLine ? "− " : "+ "}</span>
@@ -106,7 +134,8 @@ export function RedFlagsTab({
                     {redFlag.excerpt}
                   </p>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           </Section>
         ))}
@@ -118,7 +147,7 @@ export function RedFlagsTab({
               Claims the diff backs up <span className="ml-1 font-normal text-fg-muted">{backedClaims.length}</span>
             </summary>
             <div className="mt-3">
-              <ClaimList claims={backedClaims} openableFilePaths={openableFilePaths} onFileOpen={onFileOpen} />
+              <ClaimList claims={backedClaims} itemReviews={itemReviews} openableFilePaths={openableFilePaths} onFileOpen={onFileOpen} />
             </div>
           </details>
         )}
@@ -129,10 +158,12 @@ export function RedFlagsTab({
 
 function ClaimList({
   claims,
+  itemReviews,
   openableFilePaths,
   onFileOpen,
 }: {
   claims: readonly Claim[];
+  itemReviews: ItemReviews;
   openableFilePaths: ReadonlySet<string>;
   onFileOpen: (filePath: string) => void;
 }) {
@@ -140,12 +171,21 @@ function ClaimList({
     <ul className="divide-y divide-border-muted rounded-md border border-border-default">
       {claims.map((claim) => {
         const verdictText = CLAIM_VERDICT_TEXT[claim.verdict];
+        const reviewItem = claimReviewItem(claim);
+        const reviewStatus = itemReviews.readStatus(reviewItem);
         return (
-          <li key={claim.claim} className="space-y-1 px-3 py-2.5">
+          <li key={claim.claim} className={`space-y-1 px-3 py-2.5 ${reviewStatus === "reviewed" ? "opacity-60" : ""}`}>
             <p className="flex flex-wrap items-baseline gap-x-3">
               <span className="text-sm font-medium text-gray-100">“{claim.claim}”</span>
               <span className={`text-xs font-medium ${verdictText.className}`}>{verdictText.label}</span>
               <span className="ml-auto text-xs text-fg-muted">{claim.source === "commit" ? "commit message" : "agent's message"}</span>
+              <span className="self-center">
+                <ReviewToggleButton
+                  status={reviewStatus}
+                  onReviewedChange={(isReviewed) => itemReviews.setReviewed(reviewItem, isReviewed)}
+                  size="small"
+                />
+              </span>
             </p>
             <p className="text-sm text-fg-muted">{claim.evidence}</p>
             {claim.paths.length > 0 && (

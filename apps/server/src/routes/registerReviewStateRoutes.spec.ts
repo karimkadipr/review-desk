@@ -87,10 +87,26 @@ describe("review state routes", { timeout: 30_000 }, () => {
       reviewedDiffHashByPath: { "src/index.ts": "hash-1" },
       learnSkillLevel: "New to Postgres.",
       knownLearnTopics: [knownLearnTopic],
+      reviewedItemFingerprintByKey: {},
     });
 
     await server.inject({ method: "PUT", url: "/api/review-state/known-learn-topic", payload: { knownLearnTopic, isKnown: false } });
     expect((await readReviewState(server)).knownLearnTopics).toEqual([]);
+  });
+
+  it("marks decisions, flows and other items reviewed with their fingerprint, and unmarks them", async () => {
+    const server = await createServer({ repositoryPath: temporaryRepository.repositoryRootPath, logLevel: "silent" });
+    const decisionKey = JSON.stringify(["feature", "decision", "use a partial index"]);
+    const flowKey = JSON.stringify(["feature", "flow", "saving an order"]);
+
+    await Promise.all([
+      server.inject({ method: "PUT", url: "/api/review-state/item", payload: { itemKey: decisionKey, fingerprint: "f1", isReviewed: true } }),
+      server.inject({ method: "PUT", url: "/api/review-state/item", payload: { itemKey: flowKey, fingerprint: "", isReviewed: true } }),
+    ]);
+    expect((await readReviewState(server)).reviewedItemFingerprintByKey).toEqual({ [decisionKey]: "f1", [flowKey]: "" });
+
+    await server.inject({ method: "PUT", url: "/api/review-state/item", payload: { itemKey: flowKey, fingerprint: "", isReviewed: false } });
+    expect((await readReviewState(server)).reviewedItemFingerprintByKey).toEqual({ [decisionKey]: "f1" });
   });
 
   it("answers 400 for a malformed update", async () => {

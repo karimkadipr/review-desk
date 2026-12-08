@@ -2,10 +2,12 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import {
   applyFileReviewUpdate,
+  applyItemReviewUpdate,
   applyKnownLearnTopicUpdate,
   EMPTY_REVIEW_STATE,
   reviewStateSchema,
   type FileReviewUpdate,
+  type ItemReviewUpdate,
   type KnownLearnTopicUpdate,
   type ReviewState,
 } from "@reviewdesk/shared";
@@ -53,6 +55,8 @@ export function createReviewStateStore(resolveRepositoryRootPath: () => Promise<
     readReviewState,
     updateFileReview: (fileReviewUpdate: FileReviewUpdate) =>
       updateReviewState((reviewState) => applyFileReviewUpdate(reviewState, fileReviewUpdate)),
+    updateItemReview: (itemReviewUpdate: ItemReviewUpdate) =>
+      updateReviewState((reviewState) => applyItemReviewUpdate(reviewState, itemReviewUpdate)),
     updateLearnSkillLevel: (learnSkillLevel: string) =>
       updateReviewState((reviewState) => ({ ...reviewState, learnSkillLevel: learnSkillLevel.trim() })),
     updateKnownLearnTopic: (knownLearnTopicUpdate: KnownLearnTopicUpdate) =>

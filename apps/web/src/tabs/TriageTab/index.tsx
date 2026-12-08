@@ -6,6 +6,7 @@ import { StageByScoreBar } from "./StageByScoreBar";
 import { TriageFileRow } from "./TriageFileRow";
 import { TriageFilterChips } from "./TriageFilterChips";
 import { TriageRulesBox } from "./TriageRulesBox";
+import { TriagePlaceholderRows, TriageRunProgress } from "./TriageRunProgress";
 import { TriageRunStatus } from "./TriageRunStatus";
 import type { TriageFilterId } from "./types";
 
@@ -61,7 +62,7 @@ export function TriageTab({
     <div className="flex min-h-full flex-col">
       <div className="flex shrink-0 items-center gap-4 border-b border-border-muted px-4 py-2.5">
         <span className="min-w-0 text-xs text-fg-muted">
-          <TriageRunStatus triageRunState={triageRunState} />
+          {!isRunning && <TriageRunStatus triageRunState={triageRunState} />}
         </span>
         <button
           type="button"
@@ -76,6 +77,8 @@ export function TriageTab({
           {isRunning ? "Running…" : hasResults ? "Run again" : "Run triage"}
         </button>
       </div>
+
+      {isRunning && <TriageRunProgress triageRunState={triageRunState} />}
 
       <TriageRulesBox hasResults={hasResults} />
 
@@ -130,8 +133,10 @@ export function TriageTab({
             ))}
           </ul>
         </div>
+      ) : isRunning ? (
+        <TriagePlaceholderRows />
       ) : (
-        !isRunning && (
+        (
           <div className="max-w-xl p-6 text-gray-300">
             <p>
               Triage scores every changed file from 1 to 10 for how carefully a

@@ -160,20 +160,26 @@ export async function readBranchSnapshot(repository: OpenedRepository): Promise<
   let commits = await listBranchCommits(repository, mergeBaseCommit);
   let note: string | null = null;
   if (commits.length === 0 && currentBranchName !== baseBranch) {
-    // The base already holds every commit of this branch: it was merged. Compared with that base the branch looks
-    // empty, so it is compared with the next usual base that doesn't hold it yet, where its work still shows.
-    const otherBase = await findBaseWithBranchCommits(
-      repository,
-      DEFAULT_BASE_BRANCH_CANDIDATES.filter((candidateName) => candidateName !== baseBranch && candidateName !== currentBranchName),
-    );
-    if (otherBase) {
-      comparedBaseBranch = otherBase.baseBranch;
-      comparedBaseRef = otherBase.baseRef;
-      comparedMergeBaseCommit = otherBase.mergeBaseCommit;
-      commits = otherBase.commits;
-      note = `${resolvedBaseRef.baseRef} already contains every commit of this branch (it was merged), so it is compared with ${otherBase.baseRef} instead.`;
+    if (settings.baseBranch !== null) {
+      // A base the reviewer picked is kept even when it already holds every commit: the comparison is then the work
+      // not committed yet, which is what they want to see.
+      note = `${resolvedBaseRef.baseRef} already contains every commit of this branch, so only the uncommitted changes are shown.`;
     } else {
-      note = `This branch has no commits that ${resolvedBaseRef.baseRef} doesn't have, so only uncommitted changes are shown.`;
+      // The automatic base already holds every commit of this branch: it was merged. Compared with it the branch looks
+      // empty, so it is compared with the next usual base that doesn't hold it yet, where its work still shows.
+      const otherBase = await findBaseWithBranchCommits(
+        repository,
+        DEFAULT_BASE_BRANCH_CANDIDATES.filter((candidateName) => candidateName !== baseBranch && candidateName !== currentBranchName),
+      );
+      if (otherBase) {
+        comparedBaseBranch = otherBase.baseBranch;
+        comparedBaseRef = otherBase.baseRef;
+        comparedMergeBaseCommit = otherBase.mergeBaseCommit;
+        commits = otherBase.commits;
+        note = `${resolvedBaseRef.baseRef} already contains every commit of this branch (it was merged), so it is compared with ${otherBase.baseRef} instead. Pick a base branch to change this.`;
+      } else {
+        note = `This branch has no commits that ${resolvedBaseRef.baseRef} doesn't have, so only uncommitted changes are shown.`;
+      }
     }
   }
 

@@ -1,16 +1,16 @@
 import type { BranchComparison } from "@reviewdesk/shared";
-import { AlertIcon, BranchIcon, ChevronDownIcon } from "../../ui/icons";
+import { AlertIcon, BranchIcon } from "../../ui/icons";
+import { BaseBranchPicker } from "./BaseBranchPicker";
 
 type ComparisonSummaryProps = {
   branchComparison: BranchComparison;
   // Files never compares with a base: it lists the uncommitted changes only.
   isUncommittedOnly: boolean;
-  onBaseChange: () => void;
 };
 
-// What the views below are made from, always in sight: the branch, the base it is compared with (a click away from
-// changing), and why that base was swapped when it was.
-export function ComparisonSummary({ branchComparison, isUncommittedOnly, onBaseChange }: ComparisonSummaryProps) {
+// What the views below are made from, always in sight: the branch, the base it is compared with (changed right here),
+// and why that base was swapped when it was.
+export function ComparisonSummary({ branchComparison, isUncommittedOnly }: ComparisonSummaryProps) {
   const { currentBranchName, baseRef, mergeBaseCommit, commits, changedFileCount, note } = branchComparison;
   if (isUncommittedOnly) {
     return (
@@ -32,15 +32,7 @@ export function ComparisonSummary({ branchComparison, isUncommittedOnly, onBaseC
       <span className="flex shrink-0 items-center gap-1.5">
         <BranchIcon size={13} className="shrink-0" />
         Comparing <BranchName name={currentBranchName} /> with
-        <button
-          type="button"
-          onClick={onBaseChange}
-          title="Change the base branch"
-          className="flex items-center gap-1 rounded-md border border-border-default px-1.5 py-0.5 font-mono text-gray-100 hover:bg-gray-800"
-        >
-          {isComparedWithBase ? baseRef : "no base"}
-          <ChevronDownIcon size={12} />
-        </button>
+        <BaseBranchPicker shownBaseRef={isComparedWithBase ? baseRef : "no base"} />
         <span className="tabular-nums">
           · {isComparedWithBase ? `${commits.length} ${commits.length === 1 ? "commit" : "commits"} + uncommitted · ` : ""}
           {changedFileCount} {changedFileCount === 1 ? "file" : "files"}

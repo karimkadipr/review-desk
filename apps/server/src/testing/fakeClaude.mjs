@@ -175,11 +175,34 @@ function printBigPictureAnswer() {
   printEnvelope({ result: "", structured_output: { overview, flows }, total_cost_usd: 0.4 });
 }
 
+// A flow in depth: each step's symbol is its file's name ("save" for src/save.ts), with one call whose code is real
+// in the first step's file and invented elsewhere. It answers one step short, so the server must pad the last one.
+function printFlowDetailsAnswer() {
+  const stepFilePaths = [...prompt.matchAll(/^File: (.+)$/gm)].map((fileMatch) => fileMatch[1]);
+  const steps = stepFilePaths.slice(0, -1).map((filePath, stepIndex) => ({
+    symbol: filePath.split("/").pop().replace(/\.\w+$/, ""),
+    inputs: [{ name: "id", type: "string", description: "Fake input" }],
+    calls: [
+      {
+        kind: "function",
+        name: "fakeCall",
+        description: "Fake call",
+        code: stepIndex === 0 ? `export function ${filePath.split("/").pop().replace(/\.\w+$/, "")}() {}` : "invented();",
+      },
+    ],
+    output: { name: "result", type: "Thing", description: "Fake output" },
+    sideEffects: [],
+    errors: ["Throws when missing"],
+    handsOver: "result",
+  }));
+  printEnvelope({ result: "", structured_output: { steps }, total_cost_usd: 0.3 });
+}
+
 const isLearnMergePrompt = prompt.includes("<known-topics>");
 
 const scenarios = {
   decisions: () => printDecisionsAnswer(),
-  "big-picture": () => printBigPictureAnswer(),
+  "big-picture": () => (prompt.includes("<flow>") ? printFlowDetailsAnswer() : printBigPictureAnswer()),
   learn: () => (isLearnMergePrompt ? printLearnMergeAnswer() : printLearnBatchAnswer()),
   "learn-merge-failing": () =>
     isLearnMergePrompt ? printEnvelope({ result: "No JSON for the merge." }) : printLearnBatchAnswer(),
@@ -202,6 +225,24 @@ const scenarios = {
   "echo-invocation": () =>
     printEnvelope({ result: "", structured_output: { greeting: JSON.stringify({ prompt, claudeArguments }) } }),
   hang: () => setTimeout(() => undefined, 60_000),
+  // `claude auth status --json`, signed in with a Claude subscription, then signed out (which exits 1).
+  "account-signed-in": () =>
+    process.stdout.write(
+      JSON.stringify({
+        loggedIn: true,
+        authMethod: "claude.ai",
+        email: "dev@example.com",
+        orgName: "Example Org",
+        subscriptionType: "max",
+        planTier: "default_claude_max_20x",
+        configDirectory: "/home/dev/.claude",
+        claudeArguments,
+      }),
+    ),
+  "account-signed-out": () => {
+    process.stdout.write(JSON.stringify({ loggedIn: false, authMethod: "none", configDirectory: "" }));
+    process.exitCode = 1;
+  },
 };
 
 const runScenario = scenarios[scenario];

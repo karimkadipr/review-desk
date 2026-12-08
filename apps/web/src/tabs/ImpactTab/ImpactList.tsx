@@ -1,11 +1,14 @@
 import type { KeyboardEvent } from "react";
 import type { Impact } from "@reviewdesk/shared";
 import { IMPACT_KIND_LABELS, SEVERITY_LABELS, SEVERITY_ORDER } from "../../reviewSignals/constants";
+import { ReviewProgress, ReviewStatusMark } from "../../review/ReviewControls";
+import type { ItemReviewStatus } from "../../review/reviewItems";
 import { SeverityDot } from "../../reviewSignals/SeverityDot";
 
 type ImpactListProps = {
   impacts: readonly Impact[];
   selectedImpactId: string;
+  readReviewStatus: (impact: Impact) => ItemReviewStatus;
   onImpactSelect: (impactId: string) => void;
 };
 
@@ -14,7 +17,9 @@ function impactButtonId(impactId: string) {
 }
 
 // Every existing thing the branch changed the meaning of, riskiest first, with how many of its users weren't updated.
-export function ImpactList({ impacts, selectedImpactId, onImpactSelect }: ImpactListProps) {
+export function ImpactList({ impacts, selectedImpactId, readReviewStatus, onImpactSelect }: ImpactListProps) {
+  const reviewStatusById = new Map(impacts.map((impact) => [impact.id, readReviewStatus(impact)]));
+  const reviewedCount = impacts.filter((impact) => reviewStatusById.get(impact.id) === "reviewed").length;
   const impactCountByRisk = { high: 0, medium: 0, low: 0 };
   impacts.forEach((impact) => {
     impactCountByRisk[impact.risk] += 1;
@@ -44,10 +49,12 @@ export function ImpactList({ impacts, selectedImpactId, onImpactSelect }: Impact
             </span>
           ))}
         </p>
+        <ReviewProgress reviewedCount={reviewedCount} totalCount={impacts.length} />
       </div>
       <ul className="space-y-1 px-2 py-3">
         {impacts.map((impact) => {
           const isSelected = impact.id === selectedImpactId;
+          const reviewStatus = reviewStatusById.get(impact.id) ?? "unreviewed";
           const notUpdatedCount = impact.dependents.filter((dependent) => dependent.handling === "not-updated").length;
           return (
             <li key={impact.id}>
@@ -60,7 +67,11 @@ export function ImpactList({ impacts, selectedImpactId, onImpactSelect }: Impact
               >
                 <SeverityDot severity={impact.risk} className="mt-1.5" />
                 <span className="min-w-0 flex-1">
-                  <span className={`line-clamp-2 text-sm leading-5 ${isSelected ? "font-medium text-gray-50" : "text-gray-300"}`}>
+                  <span
+                    className={`line-clamp-2 text-sm leading-5 ${
+                      isSelected ? "font-medium text-gray-50" : reviewStatus === "reviewed" ? "text-gray-500" : "text-gray-300"
+                    }`}
+                  >
                     {impact.title}
                   </span>
                   <span className="mt-0.5 flex items-center gap-2 text-[11px] text-gray-500">
@@ -71,6 +82,7 @@ export function ImpactList({ impacts, selectedImpactId, onImpactSelect }: Impact
                     {notUpdatedCount > 0 && <span className="ml-auto text-[#ff7b72] tabular-nums">{notUpdatedCount} not updated</span>}
                   </span>
                 </span>
+                <ReviewStatusMark status={reviewStatus} className="mt-0.5" />
               </button>
             </li>
           );

@@ -6,6 +6,8 @@ import { FileChip } from "../../bigPicture/FileChip";
 import { parseTableSchema } from "../../bigPicture/parseTableSchema";
 import { SchemaCard } from "../../bigPicture/SchemaCard";
 import { PRODUCED_ARTIFACT_KIND_STYLES } from "../../bigPicture/visualStyles";
+import { ReviewToggleButton } from "../../review/ReviewControls";
+import type { ItemReviewStatus } from "../../review/reviewItems";
 import { CodeSnippet } from "../../ui/CodeSnippet";
 import { AlertIcon, ArrowRightIcon, CheckIcon, ChevronDownIcon, QuestionIcon, XIcon } from "../../ui/icons";
 
@@ -13,6 +15,8 @@ type DecisionPanelProps = {
   decision: Decision;
   position: number;
   decisionCount: number;
+  reviewStatus: ItemReviewStatus;
+  onReviewedChange: (isReviewed: boolean) => void;
   openableFilePaths: ReadonlySet<string>;
   onFileOpen: (filePath: string) => void;
   onStep: (offset: -1 | 1) => void;
@@ -20,7 +24,16 @@ type DecisionPanelProps = {
 
 // One decision, always in the same order so the eye knows where to look: header, Situation → Decision → Why, the
 // options it beat beside the files, then what it left in the code. A section with nothing in it stays, saying so.
-export function DecisionPanel({ decision, position, decisionCount, openableFilePaths, onFileOpen, onStep }: DecisionPanelProps) {
+export function DecisionPanel({
+  decision,
+  position,
+  decisionCount,
+  reviewStatus,
+  onReviewedChange,
+  openableFilePaths,
+  onFileOpen,
+  onStep,
+}: DecisionPanelProps) {
   const riskStyle = DECISION_RISK_LABELS[decision.risk];
   const riskColor = DECISION_RISK_COLORS[decision.risk];
 
@@ -48,7 +61,10 @@ export function DecisionPanel({ decision, position, decisionCount, openableFileP
             <StepButton label="Next decision" isDisabled={position >= decisionCount} onClick={() => onStep(1)} />
           </span>
         </div>
-        <h2 className="text-xl font-semibold leading-7 text-gray-100">{decision.title}</h2>
+        <div className="flex items-start gap-4">
+          <h2 className="min-w-0 flex-1 text-xl font-semibold leading-7 text-gray-100">{decision.title}</h2>
+          <ReviewToggleButton status={reviewStatus} onReviewedChange={onReviewedChange} hasShortcut />
+        </div>
       </header>
 
       <div className="grid items-stretch gap-2 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1.2fr)_auto_minmax(0,1fr)]">
