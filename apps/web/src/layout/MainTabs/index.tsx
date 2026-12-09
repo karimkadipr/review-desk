@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { useSettings } from "../../api/useSettings";
-import { GearIcon } from "../../ui/icons";
+import { GearIcon, PlayIcon } from "../../ui/icons";
 import { ComparisonSummary } from "./ComparisonSummary";
 import { findMainTabGroup, MAIN_TAB_BY_ID, MAIN_TAB_GROUPS } from "./constants";
-import type { MainTabGroupId, MainTabId } from "./types";
+import type { GroupRun, MainTabGroupId, MainTabId } from "./types";
 
 type MainTabsProps = {
   selectedMainTabId: MainTabId;
@@ -11,13 +11,17 @@ type MainTabsProps = {
   // A small counter after a view's name, as GitHub shows next to "Files changed"; a tab shows its views' total.
   tabCounts: Partial<Record<MainTabId, number>>;
   sidebar: ReactNode;
+  // Docked on the right of the view, beside its content rather than over it.
+  sidePanel?: ReactNode;
+  // The Claude runs behind each tab's views, started together by its "Run all" button.
+  groupRuns?: Partial<Record<MainTabGroupId, readonly GroupRun[]>>;
   children: ReactNode;
 };
 
 // GitHub's pull request layout: the tabs run the full width, with the file list and the tab's content below them.
 // Each tab groups the views that answer one question; a second row switches between them, and a tab reopens on the
 // view last used in it.
-export function MainTabs({ selectedMainTabId, onMainTabSelect, tabCounts, sidebar, children }: MainTabsProps) {
+export function MainTabs({ selectedMainTabId, onMainTabSelect, tabCounts, sidebar, sidePanel, groupRuns, children }: MainTabsProps) {
   const selectedGroup = findMainTabGroup(selectedMainTabId);
   const branchComparison = useSettings().settingsQuery.data?.branchComparison;
   const [lastViewIdByGroupId, setLastViewIdByGroupId] = useState<Partial<Record<MainTabGroupId, MainTabId>>>({});
@@ -85,6 +89,7 @@ export function MainTabs({ selectedMainTabId, onMainTabSelect, tabCounts, sideba
                 );
               })}
           </nav>
+          {groupRuns?.[selectedGroup.id] && <RunAllButton groupRuns={groupRuns[selectedGroup.id] ?? []} />}
           {branchComparison && (
             <div className="ml-auto min-w-0">
               <ComparisonSummary
@@ -101,9 +106,33 @@ export function MainTabs({ selectedMainTabId, onMainTabSelect, tabCounts, sideba
         <section key={selectedMainTabId} role="tabpanel" className="min-h-0 min-w-0 flex-1 overflow-auto">
           {children}
         </section>
+        {sidePanel}
       </div>
     </div>
   );
+}
+
+// Starts every Claude run behind the tab's views that isn't already going, in one click.
+function RunAllButton({ groupRuns }: { groupRuns: readonly GroupRun[] }) {
+  const startableRuns = groupRuns.filter((groupRun) => groupRun.canStart && !groupRun.isRunning);
+  const runningCount = groupRuns.filter((groupRun) => groupRun.isRunning).length;
+  if (groupRuns.length === 0) return null;
+  return (
+    <button
+      type="button"
+      disabled={startableRuns.length === 0}
+      onClick={() => startableRuns.forEach((groupRun) => groupRun.start())}
+      title={`Runs Claude for ${formatList(groupRuns.map((groupRun) => groupRun.label))}, side by side. Each is a Claude run; results that are already up to date come back from the cache.`}
+      className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border-default px-2.5 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50"
+    >
+      <PlayIcon size={12} />
+      {runningCount > 0 && startableRuns.length === 0 ? `Running ${runningCount} of ${groupRuns.length}…` : groupRuns.length === 1 ? `Run ${groupRuns[0]?.label}` : `Run all ${groupRuns.length}`}
+    </button>
+  );
+}
+
+function formatList(labels: readonly string[]) {
+  return labels.length <= 1 ? (labels[0] ?? "") : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
 }
 
 function CountBadge({ count }: { count: number }) {

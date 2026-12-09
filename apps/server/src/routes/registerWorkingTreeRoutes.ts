@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import {
   stagingRequestSchema,
@@ -31,26 +31,45 @@ export function registerWorkingTreeRoutes(
     toWorkingTreeChangesResponse(await workingTreeSnapshotStore.readFreshSnapshot()),
   );
 
+  // Quick clicks send several requests; Git takes one at a time, or they would fight over the index lock.
+  let stagingQueue: Promise<unknown> = Promise.resolve();
+  function runInStagingQueue<Result>(runStep: () => Promise<Result>): Promise<Result> {
+    const step = stagingQueue.then(runStep, runStep);
+    stagingQueue = step.catch(() => undefined);
+    return step;
+  }
+
   // Only paths the sidebar lists can be staged, so a request can never pass Git an option or an unrelated path.
-  // A rename also stages or unstages its old path, or Git would keep half of it. The reply is a fresh read.
+  // A rename also stages or unstages its old path, or Git would keep half of it. The reply re-reads only those files.
   function registerStagingRoute(routePath: string, runStaging: typeof stageFiles) {
     server.post(routePath, async (request, reply): Promise<WorkingTreeChangesResponse | ApiErrorResponse> => {
       const parsedBody = stagingRequestSchema.safeParse(request.body);
       if (!parsedBody.success) return reply.code(400).send({ message: z.prettifyError(parsedBody.error) });
-
-      const { repository, workingTreeChanges } = await workingTreeSnapshotStore.readLatestSnapshot();
-      const workingTreeChangeByPath = new Map(workingTreeChanges.map((change) => [change.path, change]));
-      const unknownPath = parsedBody.data.paths.find((filePath) => !workingTreeChangeByPath.has(filePath));
-      if (unknownPath !== undefined) {
-        return reply.code(400).send({ message: `${unknownPath} is not in the changed files. Try Refresh.` });
-      }
-      const gitPaths = parsedBody.data.paths.flatMap((filePath) => {
-        const previousPath = workingTreeChangeByPath.get(filePath)?.previousPath;
-        return previousPath ? [filePath, previousPath] : [filePath];
-      });
-      await runStaging(repository, [...new Set(gitPaths)]);
-      return toWorkingTreeChangesResponse(await workingTreeSnapshotStore.readFreshSnapshot());
+      return runInStagingQueue(() => stageAndReread(parsedBody.data.paths, runStaging, reply));
     });
+  }
+
+  async function stageAndReread(
+    paths: readonly string[],
+    runStaging: typeof stageFiles,
+    reply: FastifyReply,
+  ): Promise<WorkingTreeChangesResponse | ApiErrorResponse> {
+    const { repository, workingTreeChanges } = await workingTreeSnapshotStore.readLatestSnapshot();
+    const workingTreeChangeByPath = new Map(workingTreeChanges.map((change) => [change.path, change]));
+    const unknownPath = paths.find((filePath) => !workingTreeChangeByPath.has(filePath));
+    if (unknownPath !== undefined) {
+      return reply.code(400).send({ message: `${unknownPath} is not in the changed files. Try Refresh.` });
+    }
+    const gitPaths = [
+      ...new Set(
+        paths.flatMap((filePath) => {
+          const previousPath = workingTreeChangeByPath.get(filePath)?.previousPath;
+          return previousPath ? [filePath, previousPath] : [filePath];
+        }),
+      ),
+    ];
+    await runStaging(repository, gitPaths);
+    return toWorkingTreeChangesResponse(await workingTreeSnapshotStore.readSnapshotAfterChangingFiles(gitPaths));
   }
   registerStagingRoute("/api/changes/stage", stageFiles);
   registerStagingRoute("/api/changes/unstage", unstageFiles);

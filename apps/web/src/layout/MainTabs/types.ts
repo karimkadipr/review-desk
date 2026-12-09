@@ -6,6 +6,7 @@ export type MainTabId =
   | "impact"
   | "session"
   | "triage"
+  | "batches"
   | "diff"
   | "learn"
   | "settings";
@@ -24,4 +25,13 @@ export type MainTabGroup = {
   label: string;
   question: string;
   viewIds: readonly MainTabId[];
+};
+
+// One Claude run behind a tab's views, for the tab's "Run all" button.
+export type GroupRun = {
+  label: string;
+  isRunning: boolean;
+  // False when there is nothing for it to read, such as no uncommitted files.
+  canStart: boolean;
+  start: () => void;
 };

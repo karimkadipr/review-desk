@@ -1,5 +1,6 @@
 import type { ChangeKind } from "@reviewdesk/shared";
 import type { OpenedRepository, TrackedChange } from "./types";
+import { withOnlyPaths } from "./withOnlyPaths";
 
 type LineCounts = { additions: number; deletions: number; isBinary: boolean };
 
@@ -13,10 +14,11 @@ const CHANGE_KINDS_BY_STATUS_LETTER: Record<string, ChangeKind> = {
   U: "unmerged",
 };
 
-export async function listTrackedChanges(repository: OpenedRepository): Promise<TrackedChange[]> {
+// onlyPaths limits the read to those files, for a quick re-read after staging them.
+export async function listTrackedChanges(repository: OpenedRepository, onlyPaths?: readonly string[]): Promise<TrackedChange[]> {
   const [nameStatusOutput, numstatOutput] = await Promise.all([
-    repository.git.raw(["diff", "--name-status", "-z", "-M", repository.baseRevision]),
-    repository.git.raw(["diff", "--numstat", "-z", "-M", repository.baseRevision]),
+    repository.git.raw(withOnlyPaths(["diff", "--name-status", "-z", "-M", repository.baseRevision], onlyPaths)),
+    repository.git.raw(withOnlyPaths(["diff", "--numstat", "-z", "-M", repository.baseRevision], onlyPaths)),
   ]);
   const lineCountsByPath = parseNumstatOutput(numstatOutput);
 

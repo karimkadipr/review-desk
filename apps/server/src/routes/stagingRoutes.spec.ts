@@ -90,6 +90,25 @@ describe("staging routes", { timeout: 30_000 }, () => {
     });
   });
 
+  it("takes quick clicks one at a time, re-reading only the files staged", async () => {
+    await temporaryRepository.writeRepositoryFile("a.ts", "one\n");
+    await temporaryRepository.writeRepositoryFile("[id].ts", "one\n");
+    await temporaryRepository.commitAll();
+    await temporaryRepository.writeRepositoryFile("a.ts", "two\n");
+    await temporaryRepository.writeRepositoryFile("[id].ts", "two\n");
+    await temporaryRepository.writeRepositoryFile("b.ts", "new\n");
+    const server = await startServer();
+    await readChanges(server);
+
+    const responses = await Promise.all(
+      ["a.ts", "[id].ts", "b.ts"].map((filePath) => server.inject({ method: "POST", url: "/api/changes/stage", payload: { paths: [filePath] } })),
+    );
+    expect(responses.map((response) => response.statusCode)).toEqual([200, 200, 200]);
+    const expected = { "[id].ts": "modified:staged", "a.ts": "modified:staged", "b.ts": "added:staged" };
+    expect(readStagingStateByPath(responses[2]?.json())).toEqual(expected);
+    expect(await readChanges(server)).toEqual(expected);
+  });
+
   it("works before the first commit", async () => {
     await temporaryRepository.writeRepositoryFile("first.ts", "one\n");
     const server = await startServer();

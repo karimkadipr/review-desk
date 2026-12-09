@@ -198,6 +198,34 @@ function printFlowDetailsAnswer() {
   printEnvelope({ result: "", structured_output: { steps }, total_cost_usd: 0.3 });
 }
 
+// Batches: the first batch has every file but the last, plus a path that isn't changed and a repeat; the second
+// shares the first file. The last file is left out, so the server must list it as not in a batch. The summary echoes
+// the import line the prompt gave for the first file.
+function printReviewBatchesAnswer() {
+  const filePaths = readPromptFilePaths();
+  const importLine = prompt.match(/^Imports changed files: (.*)$/m)?.[1] ?? "none";
+  const sections = [
+    {
+      title: "Teams",
+      batches: [
+        {
+          title: "Create a team role",
+          summary: `Imports: ${importLine}`,
+          requestIds: ["R1", "R99"],
+          files: [
+            ...filePaths.slice(0, -1).map((filePath) => ({ path: filePath, role: `Part of ${filePath}` })),
+            { path: "src/not-changed.ts", role: "Invented" },
+            { path: filePaths[0], role: "Repeated" },
+          ],
+        },
+        { title: "Delete a team role", summary: "Removes a role", requestIds: [], files: [{ path: filePaths[0], role: "Shared" }] },
+        { title: "Empty", summary: "Nothing real", requestIds: [], files: [{ path: "src/invented.ts", role: "Invented" }] },
+      ],
+    },
+  ];
+  printEnvelope({ result: "", structured_output: { sections }, total_cost_usd: 0.25 });
+}
+
 const isLearnMergePrompt = prompt.includes("<known-topics>");
 
 const scenarios = {
@@ -207,6 +235,7 @@ const scenarios = {
   "learn-merge-failing": () =>
     isLearnMergePrompt ? printEnvelope({ result: "No JSON for the merge." }) : printLearnBatchAnswer(),
   "learn-inventing-snippets": () => printLearnBatchAnswer({ isSnippetInvented: true }),
+  "review-batches": () => printReviewBatchesAnswer(),
   triage: () => printTriageAnswer(readPromptFilePaths()),
   "triage-skipping-last-file": () => printTriageAnswer(readPromptFilePaths().slice(0, -1)),
   "triage-failing-on-broken-file": () =>

@@ -18,6 +18,7 @@ import { registerClaudeRoutes } from "./routes/registerClaudeRoutes";
 import { registerDecisionsRoutes } from "./routes/registerDecisionsRoutes";
 import { registerLearnRoutes } from "./routes/registerLearnRoutes";
 import { registerRepositoryRoutes } from "./routes/registerRepositoryRoutes";
+import { registerReviewBatchesRoutes } from "./routes/registerReviewBatchesRoutes";
 import { registerReviewSignalsRoutes } from "./routes/registerReviewSignalsRoutes";
 import { registerReviewStateRoutes } from "./routes/registerReviewStateRoutes";
 import { registerSettingsRoutes } from "./routes/registerSettingsRoutes";
@@ -100,6 +101,7 @@ export async function createServer({
   });
   registerReviewStateRoutes(server, { reviewStateStore });
   registerLearnRoutes(server, { workingTreeSnapshotStore, reviewStateStore, claudeExecutable, batchCharacterBudget });
+  registerReviewBatchesRoutes(server, { workingTreeSnapshotStore, readAgentContext, claudeExecutable });
   registerDecisionsRoutes(server, { workingTreeSnapshotStore, readClaudeConfigDirectoryPaths, claudeExecutable });
   registerBigPictureRoutes(server, { workingTreeSnapshotStore, readClaudeConfigDirectoryPaths, claudeExecutable });
   registerReviewSignalsRoutes(server, { workingTreeSnapshotStore, readClaudeConfigDirectoryPaths, claudeExecutable });

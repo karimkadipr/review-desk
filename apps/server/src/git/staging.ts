@@ -1,6 +1,7 @@
 import type { StagingState } from "@reviewdesk/shared";
 import { MAXIMUM_PATHSPEC_CHARACTERS_PER_GIT_CALL, PATHS_PER_GIT_CALL } from "./constants";
 import type { OpenedRepository } from "./types";
+import { withOnlyPaths } from "./withOnlyPaths";
 
 export type StagingPaths = {
   stagedPaths: ReadonlySet<string>;
@@ -12,10 +13,10 @@ function splitNulSeparatedPaths(gitOutput: string) {
 }
 
 // --no-renames lists both sides of a rename, so a staged rename is found by its old or its new path.
-export async function readStagingPaths(repository: OpenedRepository): Promise<StagingPaths> {
+export async function readStagingPaths(repository: OpenedRepository, onlyPaths?: readonly string[]): Promise<StagingPaths> {
   const [stagedOutput, unstagedOutput] = await Promise.all([
-    repository.git.raw(["diff", "--cached", "--name-only", "--no-renames", "-z", repository.baseRevision]),
-    repository.git.raw(["diff", "--name-only", "--no-renames", "-z"]),
+    repository.git.raw(withOnlyPaths(["diff", "--cached", "--name-only", "--no-renames", "-z", repository.baseRevision], onlyPaths)),
+    repository.git.raw(withOnlyPaths(["diff", "--name-only", "--no-renames", "-z"], onlyPaths)),
   ]);
   return { stagedPaths: splitNulSeparatedPaths(stagedOutput), unstagedPaths: splitNulSeparatedPaths(unstagedOutput) };
 }

@@ -7,6 +7,7 @@ import { useBranchChangesQuery } from "./api/useBranchChangesQuery";
 import { useBigPictureRun } from "./api/useBigPictureRun";
 import { useDecisionsRun } from "./api/useDecisionsRun";
 import { useFlowDetails } from "./api/useFlowDetails";
+import { useReviewBatches } from "./api/useReviewBatches";
 import { useItemReviews } from "./api/useItemReviews";
 import { useLearnPreferenceUpdates } from "./api/useLearnPreferenceUpdates";
 import { useLearnRun } from "./api/useLearnRun";
@@ -19,13 +20,15 @@ import { useTriageRun } from "./api/useTriageRun";
 import { useWorkingTreeChangesQuery } from "./api/useWorkingTreeChangesQuery";
 import { ChangedFilesSidebar } from "./layout/ChangedFilesSidebar";
 import { FileDiffDrawer } from "./layout/FileDiffDrawer";
+import { FileSidePanel } from "./layout/FileSidePanel";
 import { FileViewerDrawer, type FileViewTarget } from "./layout/FileViewerDrawer";
 import { MainTabs } from "./layout/MainTabs";
-import { DEFAULT_MAIN_TAB_ID, MAIN_TAB_IDS_WITHOUT_SIDEBAR } from "./layout/MainTabs/constants";
-import type { MainTabId } from "./layout/MainTabs/types";
+import { DEFAULT_MAIN_TAB_ID, FILE_SIDE_PANEL_TAB_IDS, MAIN_TAB_IDS_WITHOUT_SIDEBAR } from "./layout/MainTabs/constants";
+import type { GroupRun, MainTabGroupId, MainTabId } from "./layout/MainTabs/types";
 import { TopBar } from "./layout/TopBar";
 import { DataFlowTab } from "./tabs/DataFlowTab";
 import { DecisionsTab } from "./tabs/DecisionsTab";
+import { BatchesTab } from "./tabs/BatchesTab";
 import { DiffTab } from "./tabs/DiffTab";
 import { ImpactTab } from "./tabs/ImpactTab";
 import { LearnTab } from "./tabs/LearnTab";
@@ -35,6 +38,9 @@ import { SessionTab } from "./tabs/SessionTab";
 import { SettingsTab } from "./tabs/SettingsTab";
 import { TriageTab } from "./tabs/TriageTab";
 import { matchTriageToChangedFiles } from "./triage/matchTriageToChangedFiles";
+
+// Staging shows at once and quick clicks queue up (see useStagingMutation), so Stage buttons never wait for Git.
+const IS_STAGING_BLOCKED_WHILE_PENDING = false;
 
 export function App() {
   const workingTreeChangesQuery = useWorkingTreeChangesQuery();
@@ -61,6 +67,7 @@ export function App() {
   const { runState: decisionsRunState, startRun: startDecisionsRun } = useDecisionsRun(branchRunWatch);
   const { runState: bigPictureRunState, startRun: startBigPictureRun } = useBigPictureRun(branchRunWatch);
   const flowDetails = useFlowDetails(bigPictureRunState.run, branchRunWatch.changesFingerprint);
+  const reviewBatches = useReviewBatches(workingTreeChangesQuery.data?.branchName);
   const { runState: risksRunState, startRun: startRisksRun } = useRisksRun(branchRunWatch);
   const redFlagsQuery = useRedFlagsQuery(branchRunWatch.changesFingerprint);
   const sessionReportQuery = useSessionReportQuery(branchRunWatch.changesFingerprint);
@@ -77,6 +84,11 @@ export function App() {
   const [selectedFilePath, setSelectedFilePath] = useState<string>();
   const [selectedMainTabId, setSelectedMainTabId] = useState<MainTabId>(DEFAULT_MAIN_TAB_ID);
   const [drawerFilePath, setDrawerFilePath] = useState<string>();
+  // On the list views of Files, a file opens in a panel beside the list instead of in the Diff tab.
+  const [isFileSidePanelOpen, setIsFileSidePanelOpen] = useState(false);
+  const closeFileSidePanel = useCallback(() => setIsFileSidePanelOpen(false), []);
+  const isFileSidePanelShown =
+    isFileSidePanelOpen && selectedFilePath !== undefined && FILE_SIDE_PANEL_TAB_IDS.includes(selectedMainTabId);
   const [fileViewTarget, setFileViewTarget] = useState<FileViewTarget>();
   const closeFileViewer = useCallback(() => setFileViewTarget(undefined), []);
 
@@ -120,6 +132,12 @@ export function App() {
 
   function openFileDiff(filePath: string) {
     setSelectedFilePath(filePath);
+    if (FILE_SIDE_PANEL_TAB_IDS.includes(selectedMainTabId)) setIsFileSidePanelOpen(true);
+    else setSelectedMainTabId("diff");
+  }
+
+  function openSelectedFileInDiffTab() {
+    setIsFileSidePanelOpen(false);
     setSelectedMainTabId("diff");
   }
 
@@ -135,6 +153,36 @@ export function App() {
 
 
   const closeDrawer = useCallback(() => setDrawerFilePath(undefined), []);
+
+  // The selected file's review, shown in the Diff tab or in the panel beside a list.
+  const fileReview = (
+    <DiffTab
+      selectedChangedFile={selectedChangedFile}
+      selectedTriagedFile={selectedFilePath ? triagedFileByPath.get(selectedFilePath) : undefined}
+      hasTriageRun={hasTriageRun}
+      selectedFileAgentContext={agentContextQuery.data?.files.find(
+        (fileAgentContext) => fileAgentContext.path === selectedFilePath,
+      )}
+      hasAgentHistory={(agentContextQuery.data?.sessionCount ?? 0) > 0}
+      isStagingPending={IS_STAGING_BLOCKED_WHILE_PENDING}
+      onStagedChange={(filePath, isStaged) => changeFilesStaged([filePath], isStaged)}
+    />
+  );
+
+  // Every Claude run behind a tab's views, for its "Run all" button. Red flags and Impact share one run; How it went needs none.
+  const hasChangedFiles = changedFiles.length > 0;
+  const groupRuns: Partial<Record<MainTabGroupId, readonly GroupRun[]>> = {
+    understand: [
+      { label: "Decisions", isRunning: decisionsRunState.status === "running", canStart: true, start: () => void startDecisionsRun() },
+      { label: "Data flow", isRunning: bigPictureRunState.status === "running", canStart: true, start: () => void startBigPictureRun() },
+    ],
+    risks: [{ label: "the risk check", isRunning: risksRunState.status === "running", canStart: true, start: () => void startRisksRun() }],
+    files: [
+      { label: "Triage", isRunning: triageRunState.status === "running", canStart: hasChangedFiles, start: () => void startTriageRun() },
+      { label: "Batches", isRunning: reviewBatches.running !== undefined, canStart: hasChangedFiles, start: reviewBatches.startReviewBatches },
+      { label: "Learn", isRunning: learnRunState.status === "running", canStart: hasChangedFiles, start: () => void startLearnRun() },
+    ],
+  };
 
   function changeFilesStaged(paths: readonly string[], isStaged: boolean) {
     if (paths.length === 0) return;
@@ -179,7 +227,7 @@ export function App() {
                 selectedFilePath={selectedFilePath}
                 reviewedFilePaths={reviewedFilePaths}
                 onFileSelect={openFileDiff}
-                isStagingPending={stagingMutation.isPending}
+                isStagingPending={IS_STAGING_BLOCKED_WHILE_PENDING}
                 onStagingChange={(stagingAction, paths) =>
                   stagingMutation.mutate({ stagingAction, paths })
                 }
@@ -187,6 +235,14 @@ export function App() {
             )}
           </aside>
           )
+        }
+        groupRuns={groupRuns}
+        sidePanel={
+          isFileSidePanelShown && selectedFilePath !== undefined ? (
+            <FileSidePanel filePath={selectedFilePath} onOpenInDiffTab={openSelectedFileInDiffTab} onClose={closeFileSidePanel}>
+              {fileReview}
+            </FileSidePanel>
+          ) : null
         }
       >
         {selectedMainTabId === "triage" && (
@@ -197,8 +253,20 @@ export function App() {
             untriagedFileCount={hasTriageRun ? untriagedChangedFiles.length : 0}
             selectedFilePath={selectedFilePath}
             stagingStateByPath={stagingStateByPath}
-            isStagingPending={stagingMutation.isPending}
+            isStagingPending={IS_STAGING_BLOCKED_WHILE_PENDING}
             onRunTriage={() => void startTriageRun()}
+            onFileOpen={openFileDiff}
+            onStagedChange={changeFilesStaged}
+          />
+        )}
+        {selectedMainTabId === "batches" && (
+          <BatchesTab
+            reviewBatches={reviewBatches}
+            changedFiles={changedFiles}
+            triagedFileByPath={triagedFileByPath}
+            hasTriageRun={hasTriageRun}
+            selectedFilePath={isFileSidePanelShown ? selectedFilePath : undefined}
+            isStagingPending={IS_STAGING_BLOCKED_WHILE_PENDING}
             onFileOpen={openFileDiff}
             onStagedChange={changeFilesStaged}
           />
@@ -217,23 +285,7 @@ export function App() {
             }
           />
         )}
-        {selectedMainTabId === "diff" && (
-          <DiffTab
-            selectedChangedFile={selectedChangedFile}
-            selectedTriagedFile={
-              selectedFilePath
-                ? triagedFileByPath.get(selectedFilePath)
-                : undefined
-            }
-            hasTriageRun={hasTriageRun}
-            selectedFileAgentContext={agentContextQuery.data?.files.find(
-              (fileAgentContext) => fileAgentContext.path === selectedFilePath,
-            )}
-            hasAgentHistory={(agentContextQuery.data?.sessionCount ?? 0) > 0}
-            isStagingPending={stagingMutation.isPending}
-            onStagedChange={(filePath, isStaged) => changeFilesStaged([filePath], isStaged)}
-          />
-        )}
+        {selectedMainTabId === "diff" && fileReview}
         {selectedMainTabId === "overview" && (
           <OverviewTab
             bigPictureRunState={bigPictureRunState}

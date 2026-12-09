@@ -15,14 +15,8 @@ import { ReviewToggleButton, useReviewShortcut } from "../../review/ReviewContro
 import { flowReviewItem, type ItemReviewStatus } from "../../review/reviewItems";
 import { CodeSnippet } from "../../ui/CodeSnippet";
 import { ChevronDownIcon, ChevronRightIcon, FileIcon } from "../../ui/icons";
-import { SegmentedControl } from "../../ui/SegmentedControl";
-import { useStoredChoice } from "../../ui/useStoredChoice";
-import { FlowDetailsView } from "./FlowDetailsView";
+import { FlowDetailsControl, StaleDetailsNote, StepDetailSections, type FlowDetailsControlProps } from "./FlowDetailsView";
 import { FlowList } from "./FlowList";
-
-type FlowViewMode = "simple" | "detailed";
-
-const FLOW_VIEW_MODES: readonly FlowViewMode[] = ["simple", "detailed"];
 
 type DataFlowTabProps = {
   bigPictureRunState: BranchRunState<BigPictureRunResponse>;
@@ -51,7 +45,6 @@ export function DataFlowTab({
   flowDetails,
   onFileView,
 }: DataFlowTabProps) {
-  const [flowViewMode, setFlowViewMode] = useStoredChoice<FlowViewMode>("reviewdesk.flowViewMode", FLOW_VIEW_MODES, "simple");
   const bigPictureRun = bigPictureRunState.run;
   const flows = bigPictureRun?.flows ?? [];
   // A new run may not have the selected flow any more: the first one is shown instead.
@@ -88,8 +81,6 @@ export function DataFlowTab({
               openableFilePaths={openableFilePaths}
               onFileOpen={onFileOpen}
               onFileView={onFileView}
-              flowViewMode={flowViewMode}
-              onFlowViewModeChange={setFlowViewMode}
               flowDetails={flowDetails}
             />
           </div>
@@ -115,8 +106,6 @@ function FlowSection({
   openableFilePaths,
   onFileOpen,
   onFileView,
-  flowViewMode,
-  onFlowViewModeChange,
   flowDetails,
 }: {
   flow: DataFlow;
@@ -125,11 +114,10 @@ function FlowSection({
   openableFilePaths: ReadonlySet<string>;
   onFileOpen: (filePath: string) => void;
   onFileView: (fileViewTarget: FileViewTarget) => void;
-  flowViewMode: FlowViewMode;
-  onFlowViewModeChange: (flowViewMode: FlowViewMode) => void;
   flowDetails: FlowDetailsState;
 }) {
   const [selectedStepIndex, setSelectedStepIndex] = useState(0);
+  const flowDetailsRun = flowDetails.flowDetailsByFlowId[flow.id];
 
   return (
     <section className="mx-auto w-full max-w-7xl space-y-4 px-6 py-5">
@@ -141,37 +129,11 @@ function FlowSection({
           </span>
           <span className="ml-auto flex items-center gap-4">
             <StepStatusCounts flow={flow} />
-            <SegmentedControl
-              ariaLabel="How much of the flow to show"
-              value={flowViewMode}
-              onChange={onFlowViewModeChange}
-              options={[
-                { value: "simple", label: "Simple", title: "The steps as a diagram, one sentence each" },
-                {
-                  value: "detailed",
-                  label: flowDetails.runningByFlowId[flow.id] ? "Detailed…" : "Detailed",
-                  title: "Each step's function, inputs, calls, output and errors",
-                },
-              ]}
-            />
             <ReviewToggleButton status={reviewStatus} onReviewedChange={onReviewedChange} hasShortcut />
           </span>
         </div>
         <p className="max-w-3xl leading-6 text-gray-300">{flow.summary}</p>
       </header>
-      {flowViewMode === "detailed" ? (
-        <FlowDetailsView
-          flow={flow}
-          flowDetailsRun={flowDetails.flowDetailsByFlowId[flow.id]}
-          running={flowDetails.runningByFlowId[flow.id]}
-          errorMessage={flowDetails.errorMessageByFlowId[flow.id]}
-          isLoading={flowDetails.isLoading}
-          onStart={() => flowDetails.startFlowDetails(flow.id)}
-          openableFilePaths={openableFilePaths}
-          onFileOpen={onFileOpen}
-          onFileView={onFileView}
-        />
-      ) : (
       <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <FlowDiagram flow={flow} selectedStepIndex={selectedStepIndex} onStepSelect={setSelectedStepIndex} />
         <div className="lg:sticky lg:top-4 lg:self-start">
@@ -179,13 +141,20 @@ function FlowSection({
             flow={flow}
             stepIndex={selectedStepIndex}
             onStepSelect={setSelectedStepIndex}
+            flowDetailsControl={{
+              flow,
+              flowDetailsRun,
+              running: flowDetails.runningByFlowId[flow.id],
+              errorMessage: flowDetails.errorMessageByFlowId[flow.id],
+              isLoading: flowDetails.isLoading,
+              onStart: () => flowDetails.startFlowDetails(flow.id),
+            }}
             openableFilePaths={openableFilePaths}
             onFileOpen={onFileOpen}
             onFileView={onFileView}
           />
         </div>
       </div>
-      )}
     </section>
   );
 }
@@ -214,6 +183,7 @@ function StepDetails({
   flow,
   stepIndex,
   onStepSelect,
+  flowDetailsControl,
   openableFilePaths,
   onFileOpen,
   onFileView,
@@ -221,6 +191,7 @@ function StepDetails({
   flow: DataFlow;
   stepIndex: number;
   onStepSelect: (stepIndex: number) => void;
+  flowDetailsControl: FlowDetailsControlProps;
   openableFilePaths: ReadonlySet<string>;
   onFileOpen: (filePath: string) => void;
   onFileView: (fileViewTarget: FileViewTarget) => void;
@@ -228,8 +199,11 @@ function StepDetails({
   const flowStep = flow.steps[stepIndex];
   if (!flowStep) return null;
   const { label, Icon } = LAYER_STYLES[flowStep.layer];
+  const { flowDetailsRun } = flowDetailsControl;
+  const stepDetail = flowDetailsControl.running ? undefined : flowDetailsRun?.steps[stepIndex];
+  const nextStep = flow.steps[stepIndex + 1];
   return (
-    <div className="overflow-hidden rounded-md border border-border-default">
+    <div className="flex flex-col overflow-hidden rounded-md border border-border-default lg:max-h-[calc(100vh_-_24rem)]">
       <div className="flex items-center gap-2 border-b border-border-muted px-3 py-2 text-xs text-fg-muted">
         <span className="flex items-center gap-1.5">
           <Icon size={13} />
@@ -259,7 +233,7 @@ function StepDetails({
           </button>
         </span>
       </div>
-      <div className="space-y-3 p-3">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         <div className="space-y-1">
           <p className="font-semibold text-gray-100">{flowStep.title}</p>
           <StatusPill status={flowStep.status} />
@@ -291,7 +265,26 @@ function StepDetails({
             )}
           </span>
         )}
+        <div className="space-y-3 border-t border-border-muted pt-3">
+          {stepDetail && flowDetailsRun && !flowDetailsRun.isCurrent && <StaleDetailsNote />}
+          {stepDetail && <StepDetailSections key={stepIndex} flowStep={flowStep} stepDetail={stepDetail} onFileView={onFileView} />}
+          <FlowDetailsControl {...flowDetailsControl} />
+        </div>
       </div>
+      {stepDetail?.handsOver && nextStep && (
+        <button
+          type="button"
+          onClick={() => onStepSelect(stepIndex + 1)}
+          title="Go to the next step"
+          className="flex shrink-0 items-center gap-2 border-t border-border-muted bg-canvas-subtle px-3 py-2 text-left text-xs text-fg-muted hover:bg-gray-800"
+        >
+          <span className="min-w-0 flex-1">
+            Passes <span className="text-gray-200">{stepDetail.handsOver}</span> to step {stepIndex + 2}:{" "}
+            <span className="text-gray-300">{nextStep.title}</span>
+          </span>
+          <ChevronRightIcon size={12} className="shrink-0" />
+        </button>
+      )}
     </div>
   );
 }

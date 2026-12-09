@@ -10,6 +10,7 @@ export * from "./isKnownLearnTopic";
 export * from "./learn";
 export * from "./redFlags";
 export * from "./repository";
+export * from "./reviewBatches";
 export * from "./reviewState";
 export * from "./risks";
 export * from "./runActivity";

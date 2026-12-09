@@ -20,3 +20,5 @@ export const BRANCH_CHANGES_QUERY_KEY = ["branch-changes"];
 export const CLAUDE_ACCOUNT_QUERY_KEY = ["claude-account"];
 
 export const FLOW_DETAILS_QUERY_KEY = ["flow-details"];
+
+export const REVIEW_BATCHES_QUERY_KEY = ["review-batches"];
